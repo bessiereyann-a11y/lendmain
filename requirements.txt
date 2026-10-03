@@ -4,3 +4,6 @@ duckdb
 pyyaml
 jupyter
 scikit-learn
+matplotlib
+seaborn
+plotly
