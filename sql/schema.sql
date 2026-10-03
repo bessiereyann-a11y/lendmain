@@ -10,7 +10,8 @@
 --   projections       <- DRIAS                                                   à faire
 --   actions_prevention <- catalogue reco/                                        à faire
 --   (prix immobiliers DVF : à faire, table à définir)
---   Aucune table n'est encore chargée : les données sont dans data/brut/ (CSV).
+--   Chargement : nettoyage/nettoyer.py (data/brut -> data/propre), puis
+--   nettoyage/charger_duckdb.py (data/propre -> data/lendmain.duckdb).
 CREATE TABLE IF NOT EXISTS risques (
   code_risque TEXT PRIMARY KEY,
   libelle TEXT,
@@ -47,7 +48,8 @@ CREATE TABLE IF NOT EXISTS points_mesure (
   latitude DOUBLE,
   longitude DOUBLE,
   altitude_m DOUBLE,
-  type_point TEXT,      -- ex. riviere, ouvrage (altitude, à écarter), pluviometre
+  type_point TEXT,      -- riviere, plan_eau_ouvrage (altitude, à écarter), pluviometre
+  a_des_mesures BOOLEAN, -- faux = station muette lors de la dernière collecte
   PRIMARY KEY (source, code_point)
 );
 -- Une ligne = une valeur d'un point de mesure à un instant (heures en UTC)

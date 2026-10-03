@@ -1,11 +1,13 @@
 """Nettoyage des données brutes (data/brut/) vers data/propre/.
 
-Le nettoyage se fait en 5 étapes ; ce script réalise les trois premières :
+Le nettoyage se fait en 5 étapes :
   1. un même format de date partout ;
   2. des unités harmonisées et vérifiées (m, m3/s, mm) ;
-  3. doublons, stations muettes et stations « plans d'eau / ouvrages ».
-Les étapes suivantes viendront plus tard : 4. rattachement de chaque mesure
-à une commune INSEE, 5. fichiers propres finaux.
+  3. doublons, stations muettes et stations « plans d'eau / ouvrages » ;
+  4. rattachement de chaque point de mesure (et donc de chaque mesure)
+     à une commune INSEE existante ;
+  5. écriture des fichiers propres finaux dans data/propre/.
+Le chargement dans la base DuckDB se fait ensuite avec nettoyage/charger_duckdb.py.
 
 Règle d'or : on ne modifie JAMAIS data/brut/. On lit le fichier le plus récent
 de chaque type et on écrit une version nettoyée dans data/propre/<source>/.
@@ -203,6 +205,63 @@ def classer_stations(donnees):
     return stations, codes_plan_eau
 
 
+# ---------- Étape 4 : rattachement aux communes INSEE ----------
+
+def commune_par_coordonnees(latitude, longitude):
+    """Code INSEE de la commune qui contient un point GPS (geo.api.gouv.fr)."""
+    import requests
+
+    reponse = requests.get("https://geo.api.gouv.fr/communes",
+                           params={"lat": latitude, "lon": longitude, "fields": "code"}, timeout=30)
+    reponse.raise_for_status()
+    resultat = reponse.json()
+    return resultat[0]["code"] if resultat else None
+
+
+def rattacher_communes(donnees):
+    """Donne à chaque point de mesure un code INSEE présent dans le fichier communes.
+
+    1. on garde le code fourni par la source s'il existe dans nos communes ;
+    2. sinon (code absent, ancienne commune fusionnée...), on cherche la commune
+       à partir des coordonnées GPS du point ;
+    3. les mesures reprennent ensuite le code de leur point, pour être cohérentes.
+    Renvoie la liste des points restés hors de nos communes (on attend aucun).
+    """
+    codes_valides = set(donnees[("communes", "communes")]["code_insee"])
+    hors_zone = []
+    for dossier, nom, col_code, col_insee, col_lat, col_lon in [
+        ("hubeau", "stations", "code_station", "code_commune_station", "latitude_station", "longitude_station"),
+        ("meteo", "postes", "code_poste", "code_insee", "latitude", "longitude"),
+    ]:
+        points = donnees[(dossier, nom)]
+        a_corriger = ~points[col_insee].isin(codes_valides)
+        for i in points.index[a_corriger]:
+            nouveau = commune_par_coordonnees(points.at[i, col_lat], points.at[i, col_lon])
+            print(f"  {dossier} {points.at[i, col_code]} : code {points.at[i, col_insee]} "
+                  f"inconnu -> {nouveau} d'après les coordonnées")
+            points.at[i, col_insee] = nouveau
+            if nouveau not in codes_valides:
+                hors_zone.append((dossier, points.at[i, col_code], nouveau))
+        print(f"  {dossier}/{nom} : {len(points)} points, {int(a_corriger.sum())} corrigés")
+
+        # Les mesures reprennent le code INSEE de leur point
+        correspondance = points.set_index(col_code)[col_insee]
+        for cle in [k for k in donnees if k[0] == dossier and k[1].startswith("mesures")]:
+            mesures = donnees[cle]
+            avant = mesures["code_insee"].copy()
+            mesures["code_insee"] = mesures["code_point"].map(correspondance)
+            sans_point = mesures["code_insee"].isna().sum()
+            changes = (mesures["code_insee"] != avant).sum()
+            print(f"  {cle[0]}/{cle[1]} : {changes} codes INSEE modifiés, "
+                  f"{sans_point} mesures sans point connu")
+
+    # Les arrêtés et les zonages doivent aussi viser une commune connue
+    for cle in [("georisques", "catnat"), ("georisques", "zonages")]:
+        inconnues = (~donnees[cle]["code_insee"].isin(codes_valides)).sum()
+        print(f"  {cle[0]}/{cle[1]} : {inconnues} lignes avec une commune inconnue")
+    return hors_zone
+
+
 def main():
     donnees = {}
 
@@ -235,7 +294,12 @@ def main():
     alertes = donnees[("hubeau", "mesures")]["alerte_unite"].ne("").sum()
     print(f"Alertes d'unité restantes dans les mesures de rivière : {alertes}")
 
-    print("\n=== Écriture dans data/propre/ ===")
+    print("\n=== Étape 4 : rattachement aux communes INSEE ===")
+    hors_zone = rattacher_communes(donnees)
+    print(f"Points hors des {len(donnees[('communes', 'communes')])} communes du projet : "
+          f"{hors_zone if hors_zone else 'aucun'}")
+
+    print("\n=== Étape 5 : écriture dans data/propre/ ===")
     for (dossier, nom), df in donnees.items():
         compresse = nom.startswith("mesures")
         cible = PROPRE / dossier / f"{nom}.csv{'.gz' if compresse else ''}"
@@ -248,6 +312,7 @@ def main():
     # Contrôle : aucune mesure Hub'Eau perdue (rivière + plans d'eau = total après doublons)
     total = len(donnees[("hubeau", "mesures")]) + len(donnees[("hubeau", "mesures_plans_eau")])
     assert total <= lignes_avant[("hubeau", "mesures")], "plus de mesures qu'au départ !"
+    print("\nFichiers propres prêts. Étape suivante : .venv/bin/python nettoyage/charger_duckdb.py")
 
 
 if __name__ == "__main__":

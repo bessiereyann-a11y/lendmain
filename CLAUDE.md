@@ -53,8 +53,11 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   hubeau_hydrometrie.py (hauteurs et débits temps réel), georisques.py (communes, arrêtés CatNat, AZI/TRI/PPR),
   meteo.py (pluie horaire Météo-France, option --historique 2020-2024).
 - Notebook 01 : exploration Hub'Eau (stations « altitude » à écarter, crue de l'Aude aval du 3/10 probablement venue de l'Orbieu).
-- sql/schema.sql aligné sur les collecteurs ; aucune table encore chargée dans DuckDB.
+- sql/schema.sql aligné sur les collecteurs.
+- Nettoyage fait (étapes 1 à 5) : nettoyage/nettoyer.py (data/brut -> data/propre), puis
+  nettoyage/charger_duckdb.py (data/propre -> data/lendmain.duckdb, recréée à chaque lancement,
+  contrôles dans sql/controles.sql). Heures stockées en UTC.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Nettoyage (data/propre/) et chargement dans data/lendmain.duckdb, puis historique météo et hydro pour le modèle J+3. Restent à collecter : DRIAS, DVF.
+Historique météo et hydro pour le modèle J+3, puis dashboard. Restent à collecter : DRIAS, DVF.
