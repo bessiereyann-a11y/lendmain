@@ -1,0 +1,11 @@
+# Ajouter un risque = ajouter un bloc ici et son collecteur
+risques:
+  inondation:
+    actif: true
+    sources: [georisques, hubeau, meteo]
+  canicule:
+    actif: false
+    sources: [meteo, drias]
+  feux_de_foret:
+    actif: false
+    sources: [georisques]

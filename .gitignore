@@ -1,0 +1,22 @@
+# Environnement virtuel Python (se recrée avec : pip install -r requirements.txt)
+.venv/
+
+# Données : trop lourdes et re-téléchargeables, on ne les versionne pas.
+# On garde seulement le fichier .gitkeep pour que les dossiers existent sur GitHub.
+data/brut/*
+!data/brut/.gitkeep
+data/propre/*
+!data/propre/.gitkeep
+
+# Bases DuckDB locales
+*.duckdb
+*.duckdb.wal
+
+# Fichiers parasites de macOS, Python et Jupyter
+.DS_Store
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets éventuels (clés d'API)
+.env

@@ -1,0 +1,6 @@
+pandas
+requests
+duckdb
+pyyaml
+jupyter
+scikit-learn
