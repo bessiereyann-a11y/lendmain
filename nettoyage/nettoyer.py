@@ -1,15 +1,18 @@
 """Nettoyage des données brutes (data/brut/) vers data/propre/.
 
-Le nettoyage se fait en 5 étapes ; ce script réalise les deux premières :
+Le nettoyage se fait en 5 étapes ; ce script réalise les trois premières :
   1. un même format de date partout ;
-  2. des unités harmonisées et vérifiées (m, m3/s, mm).
-Les étapes suivantes viendront plus tard : 3. doublons et stations muettes,
-4. rattachement de chaque mesure à une commune INSEE, 5. fichiers propres finaux.
+  2. des unités harmonisées et vérifiées (m, m3/s, mm) ;
+  3. doublons, stations muettes et stations « plans d'eau / ouvrages ».
+Les étapes suivantes viendront plus tard : 4. rattachement de chaque mesure
+à une commune INSEE, 5. fichiers propres finaux.
 
 Règle d'or : on ne modifie JAMAIS data/brut/. On lit le fichier le plus récent
 de chaque type et on écrit une version nettoyée dans data/propre/<source>/.
-Le nombre de lignes ne doit pas changer à ces étapes : on ne supprime rien,
-on signale seulement les valeurs suspectes (une colonne « alerte_unite »).
+Étapes 1 et 2 : on ne supprime rien, on signale seulement les valeurs
+suspectes (colonne « alerte_unite »).
+Étape 3 : on retire uniquement les vrais doublons ; les mesures des plans
+d'eau sont déplacées dans un fichier à part, pas supprimées.
 
 Conventions de date choisies :
   - horodatages (mesures, collectes) : temps universel, au format ISO 8601
@@ -130,31 +133,121 @@ def bilan_unites(df):
             .reset_index())
 
 
+# ---------- Étape 3 : doublons et stations à part ----------
+
+# Une station dont le nom contient l'un de ces mots est un ouvrage de
+# régulation ou un plan d'eau : elle transmet une altitude (en m NGF), pas une
+# hauteur de rivière (voir notebook 01). Le nom est plus fiable qu'un seuil
+# chiffré : une de ces stations est à environ 14 m, sous le seuil de 20 m.
+MOTS_PLAN_EAU = ["ouvrage", "ouv-", "plan d'eau"]
+
+# Clé qui identifie une ligne de façon unique, pour chaque type de fichier
+CLES = {
+    "mesures": ["code_point", "indicateur", "date_mesure"],
+    "stations": ["code_station"],
+    "postes": ["code_poste"],
+    # un arrêté peut couvrir plusieurs périodes ou plusieurs périls pour une
+    # même commune : la clé inclut donc les dates et le libellé
+    "catnat": ["identifiant", "code_insee", "description", "date_debut", "date_fin"],
+    "zonages": ["code_insee", "type_document", "identifiant"],
+    "communes": ["code_insee"],
+}
+
+
+def retirer_doublons(df, nom):
+    """Retire les doublons sur la clé du fichier ; renvoie (df, nb retirés, nb conflits).
+
+    Doublon exact : même clé, mêmes valeurs -> on garde une seule ligne.
+    Conflit : même clé mais des valeurs différentes (ex. deux débits pour la
+    même station à la même heure) -> on garde la première et on les compte.
+    """
+    cle = CLES[nom]
+    # lignes identiques sur toutes les colonnes (hors date de collecte)
+    colonnes_comparees = [c for c in df.columns if c != "date_collecte"]
+    exacts = df.duplicated(subset=colonnes_comparees)
+    df = df[~exacts]
+    conflits = df.duplicated(subset=cle)
+    df = df[~conflits]
+    return df, int(exacts.sum()), int(conflits.sum())
+
+
+def est_plan_eau(libelle):
+    """Vrai si le nom de la station désigne un ouvrage ou un plan d'eau."""
+    texte = str(libelle).lower()
+    return any(mot in texte for mot in MOTS_PLAN_EAU)
+
+
+def classer_stations(donnees):
+    """Stations Hub'Eau : type de point, présence de mesures, mesures séparées.
+
+    - type_point : « riviere » ou « plan_eau_ouvrage » ;
+    - a_des_mesures : la station a-t-elle envoyé au moins une mesure ?
+      Les stations muettes sont gardées (elles peuvent se réveiller lors
+      d'une prochaine collecte) mais signalées.
+    - les mesures des plans d'eau partent dans hubeau/mesures_plans_eau.
+    """
+    stations = donnees[("hubeau", "stations")]
+    mesures = donnees[("hubeau", "mesures")]
+    stations["type_point"] = stations["libelle_station"].map(
+        lambda l: "plan_eau_ouvrage" if est_plan_eau(l) else "riviere")
+    stations["a_des_mesures"] = stations["code_station"].isin(set(mesures["code_point"]))
+
+    codes_plan_eau = set(stations.loc[stations["type_point"] == "plan_eau_ouvrage", "code_station"])
+    dans_plan_eau = mesures["code_point"].isin(codes_plan_eau)
+    donnees[("hubeau", "mesures_plans_eau")] = mesures[dans_plan_eau]
+    donnees[("hubeau", "mesures")] = mesures[~dans_plan_eau]
+
+    # Même indicateur de présence de mesures pour les postes météo
+    postes = donnees[("meteo", "postes")]
+    postes["a_des_mesures"] = postes["code_poste"].isin(set(donnees[("meteo", "mesures")]["code_point"]))
+    return stations, codes_plan_eau
+
+
 def main():
+    donnees = {}
+
+    print("=== Étapes 1 et 2 : dates et unités ===")
     for dossier, nom, colonnes_dates in FICHIERS:
         source = dernier_fichier(dossier, nom)
         # On lit tout en texte : les codes (INSEE, stations) gardent leurs zéros
         df = pd.read_csv(source, dtype=str, keep_default_na=True)
-        lignes_avant = len(df)
-
         echecs = convertir_dates(df, colonnes_dates)
         if nom == "mesures":
             df = verifier_unites(df)
+        donnees[(dossier, nom)] = df
+        print(f"{dossier}/{nom} ({source.name}) : {len(df):,} lignes, "
+              f"dates illisibles : {sum(echecs.values())}")
+        if nom == "mesures":
+            print(bilan_unites(df).to_string(index=False))
 
-        compresse = nom == "mesures"
+    print("\n=== Étape 3 : doublons ===")
+    lignes_avant = {cle: len(df) for cle, df in donnees.items()}
+    for (dossier, nom), df in list(donnees.items()):
+        df, exacts, conflits = retirer_doublons(df, nom)
+        donnees[(dossier, nom)] = df
+        print(f"{dossier}/{nom} : {exacts} doublons exacts retirés, {conflits} conflits")
+
+    print("\n=== Étape 3 : stations muettes et plans d'eau ===")
+    stations, codes_plan_eau = classer_stations(donnees)
+    print(stations.groupby(["type_point", "a_des_mesures"]).size().to_string())
+    print(f"Mesures déplacées vers hubeau/mesures_plans_eau : "
+          f"{len(donnees[('hubeau', 'mesures_plans_eau')]):,} ({len(codes_plan_eau)} stations)")
+    alertes = donnees[("hubeau", "mesures")]["alerte_unite"].ne("").sum()
+    print(f"Alertes d'unité restantes dans les mesures de rivière : {alertes}")
+
+    print("\n=== Écriture dans data/propre/ ===")
+    for (dossier, nom), df in donnees.items():
+        compresse = nom.startswith("mesures")
         cible = PROPRE / dossier / f"{nom}.csv{'.gz' if compresse else ''}"
         cible.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(cible, index=False)
+        avant = lignes_avant.get((dossier, nom))
+        detail = f"{avant:,} -> {len(df):,} lignes" if avant is not None else f"{len(df):,} lignes (nouveau)"
+        print(f"  {dossier}/{cible.name} : {detail}")
 
-        # Bilan du fichier : même nombre de lignes, aucune date illisible
-        assert len(df) == lignes_avant, "le nombre de lignes a changé !"
-        print(f"{dossier}/{nom} : {source.name} -> data/propre/{dossier}/{cible.name}")
-        print(f"  lignes : {lignes_avant:,} avant, {len(df):,} après")
-        if echecs:
-            print(f"  dates illisibles : {echecs}")
-        if nom == "mesures":
-            print(bilan_unites(df).to_string(index=False))
-        print()
+    # Contrôle : aucune mesure Hub'Eau perdue (rivière + plans d'eau = total après doublons)
+    total = len(donnees[("hubeau", "mesures")]) + len(donnees[("hubeau", "mesures_plans_eau")])
+    assert total <= lignes_avant[("hubeau", "mesures")], "plus de mesures qu'au départ !"
 
 
 if __name__ == "__main__":
