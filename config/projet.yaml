@@ -1,4 +1,7 @@
 # Seul endroit où figure le nom de la marque
 nom: Lendmain
 accroche: "Pour qu'il y ait toujours un lendemain."
-departement: "[à choisir]"
+# Codes INSEE des départements couverts par le MVP (11 = Aude, 34 = Hérault)
+departements: ["11", "34"]
+# Bassin utilisé en premier pour le modèle de crue à J+3
+bassin_modele: aude

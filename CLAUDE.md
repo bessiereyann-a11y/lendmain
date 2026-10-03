@@ -11,7 +11,7 @@ Sois honnête avec moi : signale clairement les erreurs, les risques et les mauv
 
 ## Décisions déjà prises
 - Nom de travail : Lendmain (lendemain + « lend a hand »). Disponibilité INPI à vérifier. Le nom n'apparaît que dans config/projet.yaml pour pouvoir le changer facilement.
-- MVP : un seul risque (inondation) sur un seul département ([à choisir]).
+- MVP : un seul risque (inondation) sur deux départements voisins, Aude (11) et Hérault (34). Collecte et dashboard sur les deux ; modèle de crue à J+3 d'abord sur le bassin de l'Aude, puis l'Hérault.
 - Architecture extensible multi-risques dès le départ : une colonne type de risque plutôt qu'une table par risque, un collecteur par source, risques actifs listés dans config/risques.yaml.
 - Différenciation : risque futur (projections climatiques) + impact financier + recommandations actionnables.
 - Plan familial « Mon ancre » : point de retrouvailles, qui fait quoi, contact relais hors zone.
@@ -48,4 +48,4 @@ Python (pandas, requests), DuckDB pour commencer (schéma dans sql/schema.sql), 
 Esquisse produit, directions de marque et logos : https://claude.ai/artifact/QecG5eDZACLECMF7MAUWNo
 
 ## Prochaine étape
-Phase 0 : créer l'environnement Python, initialiser Git, choisir le département, écrire le premier collecteur (Géorisques ou Hub'Eau).
+Phase 0 : environnement Python, Git (dépôt privé GitHub) et choix des départements faits. Reste : écrire le premier collecteur (Géorisques ou Hub'Eau).
