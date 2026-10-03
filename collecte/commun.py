@@ -30,6 +30,21 @@ COLONNES_MESURES = [
 ]
 
 
+# Colonnes communes à tous les événements (arrêtés, crues historiques...),
+# proches de la table `evenements` de sql/schema.sql
+COLONNES_EVENEMENTS = [
+    "code_risque",       # ex. inondation, secheresse
+    "source",            # ex. georisques
+    "identifiant",       # identifiant de l'événement chez la source
+    "code_insee",        # commune concernée
+    "date_debut",
+    "date_fin",
+    "date_publication",  # ex. parution au Journal officiel
+    "description",       # libellé d'origine, gardé tel quel
+    "date_collecte",
+]
+
+
 def lire_config():
     """Lit config/projet.yaml et renvoie son contenu sous forme de dictionnaire."""
     with open(RACINE / "config" / "projet.yaml", encoding="utf-8") as f:
@@ -41,16 +56,19 @@ def maintenant_utc():
     return datetime.now(timezone.utc)
 
 
-def enregistrer(df, source, nom):
+def enregistrer(df, source, nom, compresser=False):
     """Enregistre un tableau en CSV dans data/brut/<source>/.
 
     Le nom du fichier contient la date et l'heure de collecte, pour ne jamais
     écraser une collecte précédente. Renvoie le chemin du fichier créé.
+    Avec compresser=True, le fichier est compressé (.csv.gz, environ 10 fois
+    plus petit) : pandas, DuckDB et DBeaver savent le lire directement.
     """
     dossier = DOSSIER_BRUT / source
     dossier.mkdir(parents=True, exist_ok=True)
     horodatage = maintenant_utc().strftime("%Y%m%d_%H%M")
-    chemin = dossier / f"{nom}_{horodatage}.csv"
+    extension = ".csv.gz" if compresser else ".csv"
+    chemin = dossier / f"{nom}_{horodatage}{extension}"
     df.to_csv(chemin, index=False)
     return chemin
 
@@ -60,3 +78,37 @@ def verifier_format_mesures(df):
     if list(df.columns) != COLONNES_MESURES:
         raise ValueError(f"Colonnes inattendues : {list(df.columns)}")
     return df
+
+
+def verifier_format_evenements(df):
+    """Même vérification pour les événements."""
+    if list(df.columns) != COLONNES_EVENEMENTS:
+        raise ValueError(f"Colonnes inattendues : {list(df.columns)}")
+    return df
+
+
+def recuperer_communes(departements):
+    """Liste des communes des départements, avec population et coordonnées.
+
+    Source : API Découpage administratif (geo.api.gouv.fr), open data sans clé,
+    population issue de l'INSEE. Sert de référentiel à plusieurs collecteurs
+    et alimente la table `communes` de sql/schema.sql.
+    """
+    import requests  # importé ici : seuls les collecteurs qui en ont besoin l'utilisent
+
+    lignes = []
+    for dep in departements:
+        url = f"https://geo.api.gouv.fr/departements/{dep}/communes"
+        reponse = requests.get(url, params={"fields": "nom,code,population,centre"}, timeout=60)
+        reponse.raise_for_status()
+        for c in reponse.json():
+            lon, lat = c["centre"]["coordinates"] if c.get("centre") else (None, None)
+            lignes.append({
+                "code_insee": c["code"],
+                "nom": c["nom"],
+                "departement": dep,
+                "population": c.get("population"),
+                "latitude": lat,
+                "longitude": lon,
+            })
+    return pd.DataFrame(lignes)
