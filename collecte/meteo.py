@@ -2,20 +2,21 @@
 
 Source : meteo.data.gouv.fr, jeu « Données climatologiques de base - horaires »
 (open data, sans clé). Météo-France publie un fichier par département et par
-période, mis à jour chaque jour :
+période (le plus récent est mis à jour chaque jour) :
     H_<département>_latest-2025-2026.csv.gz       -> du 1er janvier 2025 à hier
-    H_<département>_previous-2020-2024.csv.gz     -> années précédentes
+    H_<département>_previous-2020-2024.csv.gz     -> 2020 à 2024
+    H_<département>_2010-2019.csv.gz              -> 2010 à 2019
 
 Ce script :
 1. télécharge le fichier « latest » de chaque département du projet
-   (et le fichier 2020-2024 avec l'option --historique) ;
+   (et les fichiers plus anciens avec l'option --depuis) ;
 2. garde la pluie horaire (colonne RR1, en mm) et la liste des postes météo ;
 3. met les mesures au format commun (voir collecte/commun.py) ;
 4. enregistre deux fichiers dans data/brut/meteo/ (mesures compressées en .csv.gz).
 
 Lancement, depuis le dossier LendMain :
     .venv/bin/python collecte/meteo.py                 # 2025 à aujourd'hui
-    .venv/bin/python collecte/meteo.py --historique    # + 2020-2024 (plus long)
+    .venv/bin/python collecte/meteo.py --depuis 2015   # de 2015 à aujourd'hui (plus long)
 
 Bon à savoir :
 - les heures sont en temps universel (UTC) ; la valeur à 14h est la pluie
@@ -38,9 +39,13 @@ URL_FICHIERS = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/BAS
 SOURCE = "meteo"
 CODE_RISQUE = "inondation"
 
-# Périodes disponibles : nom utilisé dans le nom de fichier de Météo-France
-PERIODE_RECENTE = "latest-2025-2026"
-PERIODE_HISTORIQUE = "previous-2020-2024"
+# Périodes disponibles : (nom dans le fichier Météo-France, première année, dernière année)
+PERIODES = [
+    ("2010-2019", 2010, 2019),
+    ("previous-2020-2024", 2020, 2024),
+    ("latest-2025-2026", 2025, 2026),
+]
+ANNEE_PAR_DEFAUT = 2025  # sans option, on ne prend que le fichier le plus récent
 
 # Seules colonnes utiles parmi la centaine du fichier (on économise la mémoire)
 COLONNES = ["NUM_POSTE", "NOM_USUEL", "LAT", "LON", "ALTI", "AAAAMMJJHH", "RR1"]
@@ -91,10 +96,11 @@ def mettre_au_format_commun(brut, date_collecte):
 
 def main():
     parser = argparse.ArgumentParser(description="Collecte de la pluie horaire Météo-France")
-    parser.add_argument("--historique", action="store_true",
-                        help="ajoute les années 2020-2024 (fichiers plus gros)")
+    parser.add_argument("--depuis", type=int, default=ANNEE_PAR_DEFAUT,
+                        help="première année à collecter (2010 au plus tôt, défaut : 2025)")
     args = parser.parse_args()
-    periodes = [PERIODE_RECENTE] + ([PERIODE_HISTORIQUE] if args.historique else [])
+    # On garde les fichiers dont la période se termine après l'année demandée
+    periodes = [nom for nom, debut, fin in PERIODES if fin >= args.depuis]
 
     date_collecte = maintenant_utc()
     departements = lire_config()["departements"]
@@ -102,6 +108,8 @@ def main():
     print(f"1/3 Téléchargement des fichiers horaires ({', '.join(departements)})")
     morceaux = [telecharger(dep, periode) for dep in departements for periode in periodes]
     brut = pd.concat(morceaux, ignore_index=True)
+    # Un fichier de 10 ans peut commencer avant l'année demandée : on coupe
+    brut = brut[brut["AAAAMMJJHH"] >= f"{args.depuis}010100"]
 
     print("2/3 Postes météo et mise au format commun")
     postes = extraire_postes(brut)

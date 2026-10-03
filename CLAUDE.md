@@ -50,8 +50,9 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 ## Avancement (3 octobre 2026)
 - Phase 0 terminée : environnement Python, Git (dépôt privé GitHub), départements choisis.
 - Collecteurs écrits et testés (sortie dans data/brut/, format commun dans collecte/commun.py) :
-  hubeau_hydrometrie.py (hauteurs et débits temps réel), georisques.py (communes, arrêtés CatNat, AZI/TRI/PPR),
-  meteo.py (pluie horaire Météo-France, option --historique 2020-2024).
+  hubeau_hydrometrie.py (hauteurs et débits temps réel, option --depuis pour l'historique journalier),
+  georisques.py (communes, arrêtés CatNat, AZI/TRI/PPR), meteo.py (pluie horaire Météo-France, option --depuis).
+- Historique depuis 2015 collecté et chargé (crue d'octobre 2018 visible : pluie et débits).
 - Notebook 01 : exploration Hub'Eau (stations « altitude » à écarter, crue de l'Aude aval du 3/10 probablement venue de l'Orbieu).
 - sql/schema.sql aligné sur les collecteurs.
 - Nettoyage fait (étapes 1 à 5) : nettoyage/nettoyer.py (data/brut -> data/propre), puis
@@ -60,4 +61,4 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Historique météo et hydro pour le modèle J+3, puis dashboard. Restent à collecter : DRIAS, DVF.
+Modèle de crue J+3 sur le bassin de l'Aude (historique 2015+ disponible), puis dashboard. Restent à collecter : DRIAS, DVF.

@@ -6,13 +6,21 @@ Ce script :
 1. récupère la liste des stations de mesure en service dans les départements
    du projet (config/projet.yaml) ;
 2. télécharge leurs observations récentes (temps réel : 1 mois maximum) ;
-3. convertit les unités (mm -> m, l/s -> m3/s) et met les mesures au format
+3. avec l'option --depuis, télécharge aussi l'historique en valeurs
+   journalières (« observations élaborées ») depuis l'année choisie ;
+4. convertit les unités (mm -> m, l/s -> m3/s) et met les mesures au format
    commun (voir collecte/commun.py) ;
-4. enregistre deux fichiers CSV dans data/brut/hubeau/.
+5. enregistre les fichiers CSV dans data/brut/hubeau/.
 
 Lancement, depuis le dossier LendMain :
-    .venv/bin/python collecte/hubeau_hydrometrie.py            # dernières 24 h
-    .venv/bin/python collecte/hubeau_hydrometrie.py --jours 7  # 7 derniers jours
+    .venv/bin/python collecte/hubeau_hydrometrie.py                # dernières 24 h
+    .venv/bin/python collecte/hubeau_hydrometrie.py --jours 7      # 7 derniers jours
+    .venv/bin/python collecte/hubeau_hydrometrie.py --depuis 2015  # + historique journalier
+
+Temps réel et historique ne se mélangent pas : les valeurs journalières ont
+leurs propres noms d'indicateur (ex. debit_moyen_journalier_m3s) et leur
+propre fichier (mesures_journalieres_*.csv.gz). Une valeur journalière est
+datée du jour à 00:00 UTC.
 """
 
 import argparse
@@ -33,6 +41,14 @@ CODE_RISQUE = "inondation"
 GRANDEURS = {
     "H": {"indicateur": "hauteur_eau_m", "unite": "m", "diviseur": 1000},
     "Q": {"indicateur": "debit_m3s", "unite": "m3/s", "diviseur": 1000},
+}
+
+# Grandeurs journalières de l'historique (codes Hub'Eau -> nos indicateurs).
+# Mêmes unités d'origine : mm pour les hauteurs, l/s pour les débits.
+GRANDEURS_JOURNALIERES = {
+    "QmnJ": {"indicateur": "debit_moyen_journalier_m3s", "unite": "m3/s", "diviseur": 1000},
+    "QIXnJ": {"indicateur": "debit_max_journalier_m3s", "unite": "m3/s", "diviseur": 1000},
+    "HIXnJ": {"indicateur": "hauteur_max_journaliere_m", "unite": "m", "diviseur": 1000},
 }
 
 # On interroge l'API par paquets de stations pour garder des URL courtes
@@ -131,10 +147,50 @@ def mettre_au_format_commun(obs, stations, date_collecte):
     return verifier_format_mesures(mesures)
 
 
+def recuperer_historique(stations, annee_debut, date_collecte):
+    """Historique journalier (débit moyen, débit max, hauteur max) depuis annee_debut.
+
+    On fait une requête par grandeur et par paquet de stations ; l'API découpe
+    les gros résultats en pages qu'on lit toutes (voir lire_toutes_les_pages).
+    """
+    codes = stations["code_station"].tolist()
+    morceaux = []
+    for grandeur in GRANDEURS_JOURNALIERES:
+        for i in range(0, len(codes), TAILLE_PAQUET):
+            params = {
+                "code_entite": ",".join(codes[i:i + TAILLE_PAQUET]),
+                "grandeur_hydro_elab": grandeur,
+                "date_debut_obs_elab": f"{annee_debut}-01-01",
+                "size": 20000,
+                "format": "json",
+            }
+            resultat = lire_toutes_les_pages(f"{URL_API}/obs_elab", params)
+            morceaux.extend(resultat)
+        print(f"  {grandeur} : terminé ({len(morceaux):,} valeurs au total)")
+
+    obs = pd.DataFrame(morceaux)
+    obs = obs.merge(stations[["code_station", "code_commune_station"]], on="code_station", how="left")
+    regle = obs["grandeur_hydro_elab"].map(GRANDEURS_JOURNALIERES)
+    mesures = pd.DataFrame({
+        "code_risque": CODE_RISQUE,
+        "source": SOURCE,
+        "code_point": obs["code_station"],
+        "code_insee": obs["code_commune_station"],
+        "indicateur": regle.map(lambda r: r["indicateur"]),
+        "valeur": obs["resultat_obs_elab"] / regle.map(lambda r: r["diviseur"]),
+        "unite": regle.map(lambda r: r["unite"]),
+        "date_mesure": pd.to_datetime(obs["date_obs_elab"], utc=True),
+        "date_collecte": date_collecte,
+    })
+    return verifier_format_mesures(mesures)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Collecte Hub'Eau hydrométrie")
     parser.add_argument("--jours", type=int, default=1,
                         help="nombre de jours d'historique (1 à 30, défaut : 1)")
+    parser.add_argument("--depuis", type=int,
+                        help="ajoute l'historique journalier depuis cette année (ex. 2015)")
     args = parser.parse_args()
     jours = max(1, min(args.jours, 30))  # l'API temps réel ne remonte qu'à 1 mois
 
@@ -162,6 +218,15 @@ def main():
     print(f"  Stations avec au moins une mesure : {mesures['code_point'].nunique()}")
     print(f"  Période : du {mesures['date_mesure'].min()} au {mesures['date_mesure'].max()}")
     print(mesures.groupby("indicateur")["valeur"].describe()[["count", "min", "max"]])
+
+    if args.depuis:
+        print(f"\nHistorique journalier depuis {args.depuis}")
+        historique = recuperer_historique(stations, args.depuis, date_collecte)
+        fichier_hist = enregistrer(historique, SOURCE, "mesures_journalieres", compresser=True)
+        print(f"  Valeurs journalières : {len(historique):,} -> {fichier_hist.name}")
+        print(f"  Stations : {historique['code_point'].nunique()}")
+        print(f"  Période : du {historique['date_mesure'].min().date()} au {historique['date_mesure'].max().date()}")
+        print(historique.groupby("indicateur")["valeur"].describe()[["count", "min", "max"]])
 
 
 if __name__ == "__main__":

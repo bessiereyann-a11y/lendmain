@@ -43,6 +43,7 @@ FORMAT_DATE = "%Y-%m-%d"
 #   "aaaammjjhh" -> format compact de Météo-France, ex. 2026100314 (UTC)
 FICHIERS = [
     ("hubeau", "mesures", {"date_mesure": "horodatage", "date_collecte": "horodatage"}),
+    ("hubeau", "mesures_journalieres", {"date_mesure": "horodatage", "date_collecte": "horodatage"}),
     ("hubeau", "stations", {"date_ouverture_station": "date"}),
     ("meteo", "mesures", {"date_mesure": "horodatage", "date_collecte": "horodatage"}),
     ("meteo", "postes", {"premiere_heure": "aaaammjjhh", "derniere_heure": "aaaammjjhh"}),
@@ -63,12 +64,18 @@ UNITES = {
     "debit_m3s": {"unite": "m3/s", "min": 0, "max": 10_000},
     # pluie en 1 heure : le record français est d'environ 250 mm/h
     "pluie_mm": {"unite": "mm", "min": 0, "max": 250},
+    # historique journalier Hub'Eau : mêmes plages que les valeurs instantanées
+    "debit_moyen_journalier_m3s": {"unite": "m3/s", "min": 0, "max": 10_000},
+    "debit_max_journalier_m3s": {"unite": "m3/s", "min": 0, "max": 10_000},
+    "hauteur_max_journaliere_m": {"unite": "m", "min": -10, "max": 20},
 }
 
 
 def dernier_fichier(dossier, nom):
     """Chemin du fichier brut le plus récent (les noms contiennent la date)."""
-    fichiers = sorted((BRUT / dossier).glob(f"{nom}_*.csv*"))
+    # « _[0-9]* » : le nom doit être suivi directement de la date, pour que
+    # « mesures » ne récupère pas aussi « mesures_journalieres »
+    fichiers = sorted((BRUT / dossier).glob(f"{nom}_[0-9]*.csv*"))
     if not fichiers:
         raise FileNotFoundError(f"Aucun fichier {nom}_* dans data/brut/{dossier}/")
     return fichiers[-1]
@@ -146,6 +153,7 @@ MOTS_PLAN_EAU = ["ouvrage", "ouv-", "plan d'eau"]
 # Clé qui identifie une ligne de façon unique, pour chaque type de fichier
 CLES = {
     "mesures": ["code_point", "indicateur", "date_mesure"],
+    "mesures_journalieres": ["code_point", "indicateur", "date_mesure"],
     "stations": ["code_station"],
     "postes": ["code_poste"],
     # un arrêté peut couvrir plusieurs périodes ou plusieurs périls pour une
@@ -186,18 +194,23 @@ def classer_stations(donnees):
     - a_des_mesures : la station a-t-elle envoyé au moins une mesure ?
       Les stations muettes sont gardées (elles peuvent se réveiller lors
       d'une prochaine collecte) mais signalées.
-    - les mesures des plans d'eau partent dans hubeau/mesures_plans_eau.
+    - les mesures des plans d'eau partent dans un fichier à part :
+      hubeau/mesures_plans_eau et hubeau/mesures_journalieres_plans_eau.
     """
     stations = donnees[("hubeau", "stations")]
-    mesures = donnees[("hubeau", "mesures")]
+    mesures = donnees[("hubeau", "mesures")]  # temps réel : dit si la station émet encore
     stations["type_point"] = stations["libelle_station"].map(
         lambda l: "plan_eau_ouvrage" if est_plan_eau(l) else "riviere")
     stations["a_des_mesures"] = stations["code_station"].isin(set(mesures["code_point"]))
 
     codes_plan_eau = set(stations.loc[stations["type_point"] == "plan_eau_ouvrage", "code_station"])
-    dans_plan_eau = mesures["code_point"].isin(codes_plan_eau)
-    donnees[("hubeau", "mesures_plans_eau")] = mesures[dans_plan_eau]
-    donnees[("hubeau", "mesures")] = mesures[~dans_plan_eau]
+    for nom in ["mesures", "mesures_journalieres"]:
+        if ("hubeau", nom) not in donnees:
+            continue
+        df = donnees[("hubeau", nom)]
+        dans_plan_eau = df["code_point"].isin(codes_plan_eau)
+        donnees[("hubeau", f"{nom}_plans_eau")] = df[dans_plan_eau]
+        donnees[("hubeau", nom)] = df[~dans_plan_eau]
 
     # Même indicateur de présence de mesures pour les postes météo
     postes = donnees[("meteo", "postes")]
@@ -271,12 +284,12 @@ def main():
         # On lit tout en texte : les codes (INSEE, stations) gardent leurs zéros
         df = pd.read_csv(source, dtype=str, keep_default_na=True)
         echecs = convertir_dates(df, colonnes_dates)
-        if nom == "mesures":
+        if nom.startswith("mesures"):
             df = verifier_unites(df)
         donnees[(dossier, nom)] = df
         print(f"{dossier}/{nom} ({source.name}) : {len(df):,} lignes, "
               f"dates illisibles : {sum(echecs.values())}")
-        if nom == "mesures":
+        if nom.startswith("mesures"):
             print(bilan_unites(df).to_string(index=False))
 
     print("\n=== Étape 3 : doublons ===")
@@ -289,10 +302,14 @@ def main():
     print("\n=== Étape 3 : stations muettes et plans d'eau ===")
     stations, codes_plan_eau = classer_stations(donnees)
     print(stations.groupby(["type_point", "a_des_mesures"]).size().to_string())
-    print(f"Mesures déplacées vers hubeau/mesures_plans_eau : "
-          f"{len(donnees[('hubeau', 'mesures_plans_eau')]):,} ({len(codes_plan_eau)} stations)")
-    alertes = donnees[("hubeau", "mesures")]["alerte_unite"].ne("").sum()
-    print(f"Alertes d'unité restantes dans les mesures de rivière : {alertes}")
+    print(f"Stations plans d'eau / ouvrages : {len(codes_plan_eau)}")
+    for nom in ["mesures", "mesures_journalieres"]:
+        if ("hubeau", nom) not in donnees:
+            continue
+        deplacees = len(donnees[("hubeau", f"{nom}_plans_eau")])
+        alertes = donnees[("hubeau", nom)]["alerte_unite"].ne("").sum()
+        print(f"  hubeau/{nom} : {deplacees:,} mesures déplacées vers {nom}_plans_eau, "
+              f"{alertes:,} alertes d'unité restantes dans les mesures de rivière")
 
     print("\n=== Étape 4 : rattachement aux communes INSEE ===")
     hors_zone = rattacher_communes(donnees)
@@ -310,8 +327,10 @@ def main():
         print(f"  {dossier}/{cible.name} : {detail}")
 
     # Contrôle : aucune mesure Hub'Eau perdue (rivière + plans d'eau = total après doublons)
-    total = len(donnees[("hubeau", "mesures")]) + len(donnees[("hubeau", "mesures_plans_eau")])
-    assert total <= lignes_avant[("hubeau", "mesures")], "plus de mesures qu'au départ !"
+    for nom in ["mesures", "mesures_journalieres"]:
+        if ("hubeau", nom) in donnees:
+            total = len(donnees[("hubeau", nom)]) + len(donnees[("hubeau", f"{nom}_plans_eau")])
+            assert total <= lignes_avant[("hubeau", nom)], "plus de mesures qu'au départ !"
     print("\nFichiers propres prêts. Étape suivante : .venv/bin/python nettoyage/charger_duckdb.py")
 
 

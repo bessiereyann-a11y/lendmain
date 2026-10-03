@@ -77,17 +77,30 @@ def charger(con):
     con.execute(f"""
         INSERT INTO points_mesure
         SELECT code_poste, 'meteo', nom, NULL, code_insee, latitude::DOUBLE,
-               longitude::DOUBLE, altitude_m::DOUBLE, 'pluviometre', a_des_mesures::BOOLEAN
+               longitude::DOUBLE, altitude_m::DOUBLE,
+               -- certains postes mesurent la température mais pas la pluie
+               CASE WHEN a_des_mesures::BOOLEAN THEN 'pluviometre' ELSE 'poste_sans_pluie' END,
+               a_des_mesures::BOOLEAN
         FROM read_csv('{fichier("meteo/postes.csv")}', all_varchar = true)
     """)
 
     # 4. mesures : rivières, pluie, et niveaux des plans d'eau.
     # Les plans d'eau donnent une altitude, pas une hauteur de rivière : on les
     # range sous un indicateur à part pour ne jamais les mélanger.
-    for chemin, renommer in [("hubeau/mesures.csv.gz", None),
-                             ("meteo/mesures.csv.gz", None),
-                             ("hubeau/mesures_plans_eau.csv.gz", "altitude_plan_eau_m")]:
-        indicateur = f"'{renommer}'" if renommer else "indicateur"
+    # Pour les plans d'eau : hauteur_eau_m -> altitude_plan_eau_m,
+    # hauteur_max_journaliere_m -> altitude_plan_eau_max_journaliere_m, etc.
+    renommage_plan_eau = """CASE indicateur
+        WHEN 'hauteur_eau_m' THEN 'altitude_plan_eau_m'
+        WHEN 'hauteur_max_journaliere_m' THEN 'altitude_plan_eau_max_journaliere_m'
+        ELSE 'plan_eau_' || indicateur END"""
+    for chemin, plan_eau in [("hubeau/mesures.csv.gz", False),
+                             ("hubeau/mesures_journalieres.csv.gz", False),
+                             ("meteo/mesures.csv.gz", False),
+                             ("hubeau/mesures_plans_eau.csv.gz", True),
+                             ("hubeau/mesures_journalieres_plans_eau.csv.gz", True)]:
+        if not (PROPRE / chemin).exists():
+            continue  # ex. pas d'historique collecté
+        indicateur = renommage_plan_eau if plan_eau else "indicateur"
         con.execute(f"""
             INSERT INTO mesures
             SELECT code_risque, source, code_point, code_insee, {indicateur},

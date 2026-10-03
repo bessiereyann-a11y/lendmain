@@ -15,15 +15,24 @@ SELECT source, indicateur, unite, count(*) AS lignes,
        min(valeur) AS mini, max(valeur) AS maxi
 FROM mesures GROUP BY ALL ORDER BY source, indicateur;
 
--- 3. Événements : période couverte par type de risque
+-- 3. Mesures par année (pour vérifier que l'historique est complet)
+SELECT year(date_mesure) AS annee,
+       count(*) FILTER (WHERE indicateur = 'pluie_mm') AS pluie_horaire,
+       count(*) FILTER (WHERE indicateur = 'debit_moyen_journalier_m3s') AS debit_moyen_jour,
+       count(*) FILTER (WHERE indicateur = 'debit_max_journalier_m3s') AS debit_max_jour,
+       count(*) FILTER (WHERE indicateur = 'hauteur_max_journaliere_m') AS hauteur_max_jour,
+       count(*) FILTER (WHERE indicateur IN ('hauteur_eau_m', 'debit_m3s')) AS temps_reel
+FROM mesures GROUP BY ALL ORDER BY annee;
+
+-- 4. Événements : période couverte par type de risque
 SELECT code_risque, count(*) AS arretes, min(date_debut) AS premier, max(date_debut) AS dernier
 FROM evenements GROUP BY ALL ORDER BY arretes DESC;
 
--- 4. Points de mesure par source et type
+-- 5. Points de mesure par source et type
 SELECT source, type_point, a_des_mesures, count(*) AS points
 FROM points_mesure GROUP BY ALL ORDER BY ALL;
 
--- 5. Cohérence : chaque mesure a un point connu et une commune connue (on attend 0 et 0)
+-- 6. Cohérence : chaque mesure a un point connu et une commune connue (on attend 0 et 0)
 SELECT
   (SELECT count(*) FROM mesures m ANTI JOIN points_mesure p
      ON p.source = m.source AND p.code_point = m.code_point) AS mesures_sans_point,
