@@ -93,14 +93,17 @@ def charger(con):
         WHEN 'hauteur_eau_m' THEN 'altitude_plan_eau_m'
         WHEN 'hauteur_max_journaliere_m' THEN 'altitude_plan_eau_max_journaliere_m'
         ELSE 'plan_eau_' || indicateur END"""
-    for chemin, plan_eau in [("hubeau/mesures.csv.gz", False),
-                             ("hubeau/mesures_journalieres.csv.gz", False),
-                             ("meteo/mesures.csv.gz", False),
-                             ("hubeau/mesures_plans_eau.csv.gz", True),
-                             ("hubeau/mesures_journalieres_plans_eau.csv.gz", True)]:
+    # Pour les sources et le karst : niveau de nappe, préfixe « source_karst_ »
+    renommage_source = "'source_karst_' || indicateur"
+    for chemin, indicateur in [("hubeau/mesures.csv.gz", "indicateur"),
+                               ("hubeau/mesures_journalieres.csv.gz", "indicateur"),
+                               ("meteo/mesures.csv.gz", "indicateur"),
+                               ("hubeau/mesures_plans_eau.csv.gz", renommage_plan_eau),
+                               ("hubeau/mesures_journalieres_plans_eau.csv.gz", renommage_plan_eau),
+                               ("hubeau/mesures_sources.csv.gz", renommage_source),
+                               ("hubeau/mesures_journalieres_sources.csv.gz", renommage_source)]:
         if not (PROPRE / chemin).exists():
             continue  # ex. pas d'historique collecté
-        indicateur = renommage_plan_eau if plan_eau else "indicateur"
         con.execute(f"""
             INSERT INTO mesures
             SELECT code_risque, source, code_point, code_insee, {indicateur},

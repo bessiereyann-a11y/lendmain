@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS points_mesure (
   latitude DOUBLE,
   longitude DOUBLE,
   altitude_m DOUBLE,
-  type_point TEXT,      -- riviere, plan_eau_ouvrage (altitude, à écarter), pluviometre
+  type_point TEXT,      -- riviere, plan_eau_ouvrage (altitude), source_karst (nappe), pluviometre, poste_sans_pluie
   a_des_mesures BOOLEAN, -- faux = station muette lors de la dernière collecte
   PRIMARY KEY (source, code_point)
 );

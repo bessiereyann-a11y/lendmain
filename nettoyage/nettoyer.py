@@ -149,6 +149,13 @@ def bilan_unites(df):
 # hauteur de rivière (voir notebook 01). Le nom est plus fiable qu'un seuil
 # chiffré : une de ces stations est à environ 14 m, sous le seuil de 20 m.
 MOTS_PLAN_EAU = ["ouvrage", "ouv-", "plan d'eau"]
+# Même principe pour les sources et les réseaux souterrains (karst, grottes) :
+# leurs niveaux sont ceux d'une nappe ou d'une source, pas d'une rivière
+# (ex. la source de l'Avy à Grabels est autour de -57 m).
+MOTS_SOURCE_KARST = ["karst", "grotte", "source"]
+
+# Types de stations mises à part, avec le suffixe du fichier qui reçoit leurs mesures
+TYPES_A_PART = {"plan_eau_ouvrage": "plans_eau", "source_karst": "sources"}
 
 # Clé qui identifie une ligne de façon unique, pour chaque type de fichier
 CLES = {
@@ -181,41 +188,45 @@ def retirer_doublons(df, nom):
     return df, int(exacts.sum()), int(conflits.sum())
 
 
-def est_plan_eau(libelle):
-    """Vrai si le nom de la station désigne un ouvrage ou un plan d'eau."""
+def type_de_station(libelle):
+    """Type d'une station d'après son nom : plan d'eau, source/karst ou rivière."""
     texte = str(libelle).lower()
-    return any(mot in texte for mot in MOTS_PLAN_EAU)
+    if any(mot in texte for mot in MOTS_PLAN_EAU):
+        return "plan_eau_ouvrage"
+    if any(mot in texte for mot in MOTS_SOURCE_KARST):
+        return "source_karst"
+    return "riviere"
 
 
 def classer_stations(donnees):
     """Stations Hub'Eau : type de point, présence de mesures, mesures séparées.
 
-    - type_point : « riviere » ou « plan_eau_ouvrage » ;
+    - type_point : « riviere », « plan_eau_ouvrage » ou « source_karst » ;
     - a_des_mesures : la station a-t-elle envoyé au moins une mesure ?
       Les stations muettes sont gardées (elles peuvent se réveiller lors
       d'une prochaine collecte) mais signalées.
-    - les mesures des plans d'eau partent dans un fichier à part :
-      hubeau/mesures_plans_eau et hubeau/mesures_journalieres_plans_eau.
+    - les mesures des plans d'eau et des sources partent dans des fichiers
+      à part (ex. hubeau/mesures_plans_eau, hubeau/mesures_journalieres_sources).
     """
     stations = donnees[("hubeau", "stations")]
     mesures = donnees[("hubeau", "mesures")]  # temps réel : dit si la station émet encore
-    stations["type_point"] = stations["libelle_station"].map(
-        lambda l: "plan_eau_ouvrage" if est_plan_eau(l) else "riviere")
+    stations["type_point"] = stations["libelle_station"].map(type_de_station)
     stations["a_des_mesures"] = stations["code_station"].isin(set(mesures["code_point"]))
 
-    codes_plan_eau = set(stations.loc[stations["type_point"] == "plan_eau_ouvrage", "code_station"])
     for nom in ["mesures", "mesures_journalieres"]:
         if ("hubeau", nom) not in donnees:
             continue
-        df = donnees[("hubeau", nom)]
-        dans_plan_eau = df["code_point"].isin(codes_plan_eau)
-        donnees[("hubeau", f"{nom}_plans_eau")] = df[dans_plan_eau]
-        donnees[("hubeau", nom)] = df[~dans_plan_eau]
+        for type_point, suffixe in TYPES_A_PART.items():
+            df = donnees[("hubeau", nom)]
+            codes = set(stations.loc[stations["type_point"] == type_point, "code_station"])
+            a_part = df["code_point"].isin(codes)
+            donnees[("hubeau", f"{nom}_{suffixe}")] = df[a_part]
+            donnees[("hubeau", nom)] = df[~a_part]
 
     # Même indicateur de présence de mesures pour les postes météo
     postes = donnees[("meteo", "postes")]
     postes["a_des_mesures"] = postes["code_poste"].isin(set(donnees[("meteo", "mesures")]["code_point"]))
-    return stations, codes_plan_eau
+    return stations
 
 
 # ---------- Étape 4 : rattachement aux communes INSEE ----------
@@ -299,17 +310,17 @@ def main():
         donnees[(dossier, nom)] = df
         print(f"{dossier}/{nom} : {exacts} doublons exacts retirés, {conflits} conflits")
 
-    print("\n=== Étape 3 : stations muettes et plans d'eau ===")
-    stations, codes_plan_eau = classer_stations(donnees)
+    print("\n=== Étape 3 : stations muettes, plans d'eau et sources ===")
+    stations = classer_stations(donnees)
     print(stations.groupby(["type_point", "a_des_mesures"]).size().to_string())
-    print(f"Stations plans d'eau / ouvrages : {len(codes_plan_eau)}")
     for nom in ["mesures", "mesures_journalieres"]:
         if ("hubeau", nom) not in donnees:
             continue
-        deplacees = len(donnees[("hubeau", f"{nom}_plans_eau")])
+        for suffixe in TYPES_A_PART.values():
+            deplacees = len(donnees[("hubeau", f"{nom}_{suffixe}")])
+            print(f"  hubeau/{nom} : {deplacees:,} mesures déplacées vers {nom}_{suffixe}")
         alertes = donnees[("hubeau", nom)]["alerte_unite"].ne("").sum()
-        print(f"  hubeau/{nom} : {deplacees:,} mesures déplacées vers {nom}_plans_eau, "
-              f"{alertes:,} alertes d'unité restantes dans les mesures de rivière")
+        print(f"  hubeau/{nom} : {alertes:,} alertes d'unité restantes dans les mesures de rivière")
 
     print("\n=== Étape 4 : rattachement aux communes INSEE ===")
     hors_zone = rattacher_communes(donnees)
@@ -326,10 +337,11 @@ def main():
         detail = f"{avant:,} -> {len(df):,} lignes" if avant is not None else f"{len(df):,} lignes (nouveau)"
         print(f"  {dossier}/{cible.name} : {detail}")
 
-    # Contrôle : aucune mesure Hub'Eau perdue (rivière + plans d'eau = total après doublons)
+    # Contrôle : aucune mesure Hub'Eau perdue (rivière + plans d'eau + sources)
     for nom in ["mesures", "mesures_journalieres"]:
         if ("hubeau", nom) in donnees:
-            total = len(donnees[("hubeau", nom)]) + len(donnees[("hubeau", f"{nom}_plans_eau")])
+            total = len(donnees[("hubeau", nom)]) + sum(
+                len(donnees[("hubeau", f"{nom}_{suffixe}")]) for suffixe in TYPES_A_PART.values())
             assert total <= lignes_avant[("hubeau", nom)], "plus de mesures qu'au départ !"
     print("\nFichiers propres prêts. Étape suivante : .venv/bin/python nettoyage/charger_duckdb.py")
 
