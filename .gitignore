@@ -20,3 +20,7 @@ __pycache__/
 
 # Secrets éventuels (clés d'API)
 .env
+
+# Réglages des éditeurs de code (PyCharm, VS Code)
+.idea/
+.vscode/
