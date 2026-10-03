@@ -47,5 +47,14 @@ Python (pandas, requests), DuckDB pour commencer (schéma dans sql/schema.sql), 
 ## Maquettes
 Esquisse produit, directions de marque et logos : https://claude.ai/artifact/QecG5eDZACLECMF7MAUWNo
 
+## Avancement (3 octobre 2026)
+- Phase 0 terminée : environnement Python, Git (dépôt privé GitHub), départements choisis.
+- Collecteurs écrits et testés (sortie dans data/brut/, format commun dans collecte/commun.py) :
+  hubeau_hydrometrie.py (hauteurs et débits temps réel), georisques.py (communes, arrêtés CatNat, AZI/TRI/PPR),
+  meteo.py (pluie horaire Météo-France, option --historique 2020-2024).
+- Notebook 01 : exploration Hub'Eau (stations « altitude » à écarter, crue de l'Aude aval du 3/10 probablement venue de l'Orbieu).
+- sql/schema.sql aligné sur les collecteurs ; aucune table encore chargée dans DuckDB.
+- Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
+
 ## Prochaine étape
-Phase 0 : environnement Python, Git (dépôt privé GitHub) et choix des départements faits. Reste : écrire le premier collecteur (Géorisques ou Hub'Eau).
+Nettoyage (data/propre/) et chargement dans data/lendmain.duckdb, puis historique météo et hydro pour le modèle J+3. Restent à collecter : DRIAS, DVF.

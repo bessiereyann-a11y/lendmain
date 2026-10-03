@@ -1,4 +1,16 @@
 -- Schéma DuckDB, pensé multi-risques
+-- Les colonnes suivent les formats communs des collecteurs (collecte/commun.py).
+--
+-- Avancement des données (octobre 2026) :
+--   communes          <- collecte/georisques.py (geo.api.gouv.fr, INSEE)         collecté
+--   points_mesure     <- hubeau_hydrometrie.py (stations), meteo.py (postes)     collecté
+--   mesures           <- hubeau (hauteur_eau_m, debit_m3s), meteo (pluie_mm)    collecté
+--   evenements        <- georisques.py (arrêtés CatNat)                         collecté
+--   zonages           <- georisques.py (AZI, TRI, PPR)                           collecté
+--   projections       <- DRIAS                                                   à faire
+--   actions_prevention <- catalogue reco/                                        à faire
+--   (prix immobiliers DVF : à faire, table à définir)
+--   Aucune table n'est encore chargée : les données sont dans data/brut/ (CSV).
 CREATE TABLE IF NOT EXISTS risques (
   code_risque TEXT PRIMARY KEY,
   libelle TEXT,
@@ -12,22 +24,54 @@ CREATE TABLE IF NOT EXISTS communes (
   latitude DOUBLE,
   longitude DOUBLE
 );
+-- Une ligne = un arrêté pour une commune et un type de péril
+-- (un même arrêté peut couvrir plusieurs périls : ce n'est pas un doublon)
 CREATE TABLE IF NOT EXISTS evenements (
-  id INTEGER PRIMARY KEY,
   code_risque TEXT REFERENCES risques(code_risque),
+  source TEXT,
+  identifiant TEXT,     -- identifiant chez la source, ex. code national CatNat
   code_insee TEXT REFERENCES communes(code_insee),
   date_debut DATE,
   date_fin DATE,
-  source TEXT,
-  description TEXT
+  date_publication DATE, -- ex. parution au Journal officiel
+  description TEXT,      -- libellé d'origine
+  date_collecte TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS mesures (
+-- Stations hydrométriques (Hub'Eau) et postes météo : là où sont prises les mesures
+CREATE TABLE IF NOT EXISTS points_mesure (
+  code_point TEXT,
+  source TEXT,          -- hubeau, meteo
+  nom TEXT,
+  cours_eau TEXT,       -- vide pour les postes météo
   code_insee TEXT,
+  latitude DOUBLE,
+  longitude DOUBLE,
+  altitude_m DOUBLE,
+  type_point TEXT,      -- ex. riviere, ouvrage (altitude, à écarter), pluviometre
+  PRIMARY KEY (source, code_point)
+);
+-- Une ligne = une valeur d'un point de mesure à un instant (heures en UTC)
+CREATE TABLE IF NOT EXISTS mesures (
+  code_risque TEXT,
   source TEXT,
+  code_point TEXT,      -- voir points_mesure
+  code_insee TEXT,
   indicateur TEXT,      -- ex. pluie_mm, hauteur_eau_m, debit_m3s
   valeur DOUBLE,
   unite TEXT,
-  date_mesure TIMESTAMP
+  date_mesure TIMESTAMP,
+  date_collecte TIMESTAMP
+);
+-- Documents qui décrivent le risque d'une commune (AZI, TRI, PPR)
+CREATE TABLE IF NOT EXISTS zonages (
+  code_insee TEXT REFERENCES communes(code_insee),
+  source TEXT,
+  type_document TEXT,   -- AZI, TRI, PPR
+  identifiant TEXT,
+  libelle TEXT,
+  detail TEXT,          -- risques concernés ou zones réglementaires
+  date_reference DATE,
+  concerne_inondation BOOLEAN
 );
 CREATE TABLE IF NOT EXISTS projections (
   code_insee TEXT,
