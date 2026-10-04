@@ -69,8 +69,10 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   offre partenaire), chargé dans actions_prevention. Peu de contenu spécifique « pro » : à compléter.
 - Ne pas lancer de serveur Streamlit de test pendant que Yann utilise le tableau de bord (ports 8501/8502).
 - Clé API Météo-France rangée par Yann dans .env (METEOFRANCE_API_KEY, ignoré par Git) : ne jamais l'afficher.
+- Prévision AROME (Météo-France, API WCS, maille 1 km, jusqu'à +51 h) : collecte/meteofrance_arome.py
+  (clé lue par commun.lire_cle_api, environ 1 min car une requête par heure). Bouton « Comparer avec AROME »
+  dans l'onglet En direct : affichage seulement, le modèle J+3 utilise toujours ARPEGE.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; prévisions AROME avec la clé
-Météo-France ; recommandations « pro » ; modèle J+3 sur l'Hérault. Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault. Restent à collecter : DRIAS, DVF.

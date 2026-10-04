@@ -228,6 +228,8 @@ def calculer():
         "pluie_prevue_3j": {"Orbieu": ligne["pluie_orbieu_future_3j"].iloc[0],
                             "Aude": ligne["pluie_aude_future_3j"].iloc[0]},
         "prevision_par_jour": prevue.reindex(demain)[["pluie_orbieu_moy", "pluie_aude_moy"]].round(1),
+        # Prévision ARPEGE heure par heure : sert seulement à la comparaison avec AROME (affichage)
+        "prevision_horaire": prevue_horaire,
         "stations_sans_donnees_du_jour": stations_vides,
         "stations_utilisees": list(presentes),
         "scores_modele": choisi["scores"],

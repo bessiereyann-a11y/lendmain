@@ -69,10 +69,72 @@ def module_direct():
     return direct_j3
 
 
+@st.cache_resource
+def module_arome():
+    """Charge le collecteur collecte/meteofrance_arome.py (prévision AROME de Météo-France)."""
+    import sys
+    sys.path.append(str(RACINE / "collecte"))
+    import meteofrance_arome
+    return meteofrance_arome
+
+
+# AROME demande une requête par heure prévue (environ 1 minute en tout) : on garde le
+# résultat 30 minutes. Le calcul utilisé fait partie des paramètres, donc dès qu'un
+# nouveau calcul AROME sort, il est téléchargé à la place de l'ancien.
+@st.cache_data(ttl=1800, show_spinner=False)
+def prevision_arome(calcul):
+    arome = module_arome()
+    return arome.pluie_horaire(arome.lire_points(), calcul)
+
+
+def comparer_arpege_arome(arpege, arome, noms_postes):
+    """Pluie prévue par ARPEGE et par AROME sur les MÊMES heures, par groupe de pluviomètres.
+
+    arpege, arome : pluie heure par heure (index : heure UTC, une colonne par pluviomètre).
+    AROME s'arrête au bout de 51 heures : on coupe ARPEGE au même endroit pour que la
+    comparaison soit juste. Renvoie (tableau à afficher, phrase sur le point le plus arrosé).
+    """
+    crue_j3 = module_direct().crue_j3
+    maintenant = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("h")
+    fin = arome.index.max()
+    aujourd_hui = maintenant.normalize()
+    lignes = {}
+    for k in range(3):
+        jour = aujourd_hui + pd.Timedelta(days=k)
+        if k == 0:
+            libelle = "Aujourd'hui (heures restantes)"
+        else:
+            libelle = jour.strftime("%a %d/%m")
+            if fin < jour + pd.Timedelta(hours=23):
+                libelle += f" (jusqu'à {fin:%H}h UTC)"
+        # Heures retenues : ce jour-là, après maintenant, et couvertes par AROME
+        def garder(pluie):
+            return pluie[(pluie.index.normalize() == jour) & (pluie.index > maintenant) & (pluie.index <= fin)]
+        sommes = {"ARPEGE": garder(arpege).sum(), "AROME": garder(arome).sum()}
+        ligne = {}
+        for modele, somme in sommes.items():
+            groupes = crue_j3.pluie_par_groupe(somme.to_frame().T)
+            ligne[f"Orbieu · {modele}"] = groupes["pluie_orbieu_moy"].iloc[0]
+            ligne[f"Aude · {modele}"] = groupes["pluie_aude_moy"].iloc[0]
+        lignes[libelle] = ligne
+    tableau = pd.DataFrame(lignes).T.round(1)
+    # Les deux modèles côte à côte pour chaque côté du bassin
+    tableau = tableau[["Orbieu · ARPEGE", "Orbieu · AROME", "Aude · ARPEGE", "Aude · AROME"]]
+    # Le pluviomètre le plus arrosé selon AROME d'ici la fin de sa prévision
+    total = arome[arome.index > maintenant].sum()
+    if total.max() > 0:
+        phrase = (f"Point le plus arrosé selon AROME d'ici le {fin:%d/%m à %H}h UTC : "
+                  f"**{noms_postes.get(total.idxmax(), total.idxmax()).title()}, {total.max():.0f} mm**.")
+    else:
+        phrase = "AROME ne prévoit pas de pluie sur les pluviomètres du modèle."
+    return tableau, phrase
+
+
 with onglet_direct:
     st.markdown("**Probabilité de crue à Saint-Marcel-sur-Aude dans les 3 prochains jours, calculée maintenant** "
                 "à partir des débits Hub'Eau en temps réel, de la pluie observée par Météo-France et de la "
-                "prévision de pluie ARPEGE (Open-Meteo).")
+                "prévision de pluie ARPEGE (Open-Meteo). La prévision AROME de Météo-France peut être "
+                "affichée en complément, pour comparer.")
     if st.button("🔄 Actualiser", type="primary"):
         with st.spinner("Téléchargement des données du jour…"):
             try:
@@ -118,6 +180,31 @@ with onglet_direct:
             st.caption(f"Pluie observée connue jusqu'à {resultat['derniere_heure_pluie_utc']:%d/%m %H:%M} UTC "
                        "(Météo-France met ce fichier à jour une fois par jour). Les heures suivantes "
                        "d'aujourd'hui sont complétées par la prévision ARPEGE.")
+
+        # Deuxième avis : AROME, le modèle fin de Météo-France (maille de 1 km, jusqu'à 51 h).
+        # Bouton séparé, car il faut environ 1 minute (une requête par heure prévue).
+        st.markdown("**Deuxième avis : prévision AROME de Météo-France** (maille de 1 km, plus précise "
+                    "pour les orages, mais limitée à environ 2 jours)")
+        if st.button("🌧️ Comparer avec AROME (environ 1 minute)"):
+            with st.spinner("Téléchargement de la prévision AROME, heure par heure…"):
+                try:
+                    calcul = module_arome().dernier_calcul()
+                    st.session_state["arome"] = (calcul, prevision_arome(calcul))
+                except Exception as erreur:  # clé absente ou refusée, service indisponible...
+                    st.error(f"Impossible de récupérer la prévision AROME : {erreur}")
+        if "arome" in st.session_state and "prevision_horaire" in resultat:
+            calcul, pluie_arome = st.session_state["arome"]
+            noms_postes = module_arome().lire_points().set_index("code_point")["nom"].to_dict()
+            tableau, phrase = comparer_arpege_arome(resultat["prevision_horaire"], pluie_arome, noms_postes)
+            st.dataframe(tableau)
+            st.markdown(phrase)
+            st.caption(f"Moyenne des pluviomètres de chaque côté, en mm, sur les mêmes heures pour les deux modèles. "
+                       f"Calcul AROME du {calcul.tz_convert('Europe/Paris'):%d/%m à %H:%M} (heure de Paris). "
+                       "AROME ne va pas jusqu'à J+3 : **le modèle de crue utilise toujours ARPEGE** (c'est avec "
+                       "lui qu'il a été testé). Si AROME prévoit nettement plus de pluie, la probabilité "
+                       "affichée est sans doute sous-estimée.")
+        elif "arome" in st.session_state:
+            st.info("Cliquez d'abord sur « Actualiser » pour pouvoir comparer avec ARPEGE.")
 
         # Quel modèle a servi, et ce qu'il vaut sur la période de test
         utilisees = resultat["stations_utilisees"]
