@@ -145,6 +145,82 @@ with onglet_direct:
                "consignes des autorités.**")
 
 
+# ---------- Menus dépliants des recommandations ----------
+# On écrit un peu de HTML : les balises <details>/<summary> font des menus qui se
+# déplient au clic, fermés par défaut. Au survol d'un titre de menu, une bulle
+# (« infobulle ») montre ce qu'il contient, grâce à un petit style CSS.
+CATEGORIES = [("vie", "🆘", "Protéger les vies"), ("resilience", "🏠", "Garder un logement habitable"),
+              ("biens", "📦", "Protéger ses biens"), ("finances", "💶", "Sécuriser ses finances")]
+PLANS = {"voiture": "Plan A · en voiture, avant l'arrivée de l'eau",
+         "a_pied_point_haut": "Plan B · à pied vers le point haut",
+         "abri_sur_place": "Plan C · à l'abri en hauteur sur place"}
+STYLE_MENUS = """
+<style>
+.lm details { border: 1px solid rgba(128,128,128,.35); border-radius: 8px; margin: 6px 0; padding: 0 12px; }
+.lm details[open] { padding-bottom: 8px; }
+.lm summary { cursor: pointer; padding: 8px 0; font-weight: 600; position: relative; list-style-position: inside; }
+.lm .moment > summary { font-size: 1.1rem; }
+.lm .action > summary { font-weight: 500; }
+.lm .action { border-style: dashed; }
+.lm .detail { margin: 4px 0 0 0; line-height: 1.5; }
+.lm .detail b { font-weight: 600; }
+/* Infobulle : apparaît au survol du titre d'un menu (texte pris dans l'attribut data-bulle) */
+.lm summary[data-bulle]:hover::after {
+  content: attr(data-bulle); white-space: pre-line; position: absolute; left: 24px; top: 100%;
+  z-index: 10; min-width: 260px; max-width: 460px; padding: 8px 10px; border-radius: 6px;
+  background: #1a202c; color: #f7fafc; font-size: .85rem; font-weight: 400;
+  box-shadow: 0 4px 12px rgba(0,0,0,.3); pointer-events: none;
+}
+</style>
+"""
+
+
+def menus_recommandations(actions):
+    """Construit les menus dépliants : moment (avant/pendant/après) > catégorie > action."""
+    from html import escape as echapper  # affiche le texte tel quel, sans risque de casser le HTML
+
+    def escape(valeur):
+        """Texte prêt pour le HTML ; une case vide de la base (NaN, None) devient un texte vide."""
+        return echapper(str(valeur)) if pd.notna(valeur) else ""
+    morceaux = [STYLE_MENUS, '<div class="lm">']
+    for moment, titre_moment in [("avant", "Avant"), ("pendant", "Pendant"), ("apres", "Après")]:
+        bloc = actions[actions["moment"] == moment]
+        if bloc.empty:
+            continue
+        # Bulle du menu « moment » : les catégories qu'il contient, avec leur nombre d'actions
+        resume = [f"{icone} {nom} : {(bloc['priorite_libelle'] == code).sum()}"
+                  for code, icone, nom in CATEGORIES if (bloc["priorite_libelle"] == code).any()]
+        bulle = "Catégories dans ce menu :\n" + "\n".join(resume)
+        morceaux.append(f'<details class="moment"><summary data-bulle="{escape(bulle)}">'
+                        f'{titre_moment} l\'inondation · {len(bloc)} actions</summary>')
+        for code, icone, nom in CATEGORIES:
+            groupe = bloc[bloc["priorite_libelle"] == code]
+            if groupe.empty:
+                continue
+            # Bulle du menu « catégorie » : la liste des actions qu'il contient
+            bulle = "\n".join(f"• {t}" for t in groupe["titre"])
+            morceaux.append(f'<details class="categorie"><summary data-bulle="{escape(bulle)}">'
+                            f'{icone} {nom} ({len(groupe)})</summary>')
+            for _, a in groupe.iterrows():
+                lignes = [f'<p class="detail">{escape(a["action"])}</p>']
+                if a["niveau_evacuation"] in PLANS:
+                    lignes.append(f'<p class="detail"><b>Évacuation :</b> {escape(PLANS[a["niveau_evacuation"]])}</p>')
+                if pd.notna(a["note_cout"]) and a["note_cout"]:
+                    lignes.append(f'<p class="detail"><b>Coût indicatif :</b> {escape(a["note_cout"])}</p>')
+                if pd.notna(a["aides"]) and a["aides"]:
+                    lignes.append(f'<p class="detail"><b>Aides :</b> {escape(a["aides"])}</p>')
+                if pd.notna(a["protege_contre"]) and a["protege_contre"]:
+                    lignes.append(f'<p class="detail"><b>Protège contre :</b> {escape(a["protege_contre"])}</p>')
+                lignes.append(f'<p class="detail"><b>Source officielle :</b> <a href="{escape(a["source_url"])}" '
+                              f'target="_blank" rel="noopener">{escape(a["source_nom"])}</a></p>')
+                morceaux.append(f'<details class="action"><summary>{escape(a["titre"])}</summary>'
+                                + "".join(lignes) + "</details>")
+            morceaux.append("</details>")
+        morceaux.append("</details>")
+    morceaux.append("</div>")
+    return "".join(morceaux)
+
+
 # ---------- 1. Communes ----------
 with onglet_communes:
     communes = lire("SELECT * FROM v_communes_risque")
@@ -194,7 +270,9 @@ with onglet_communes:
         arretes = lire("""SELECT date_debut AS début, date_fin AS fin, date_publication AS publication_JO, description
                           FROM evenements WHERE code_insee = ? AND code_risque = 'inondation'
                           ORDER BY date_debut DESC""", [fiche["code_insee"]])
-        st.dataframe(arretes, hide_index=True, width="stretch")
+        # Liste repliée par défaut pour ne pas allonger la page
+        with st.expander(f"📜 Liste des arrêtés inondation ({len(arretes)})"):
+            st.dataframe(arretes, hide_index=True, width="stretch")
 
         # Recommandations adaptées à l'exposition de la commune
         st.subheader("Que faire ? Recommandations pour cette commune")
@@ -219,30 +297,9 @@ with onglet_communes:
             public = st.radio("Pour qui ?", ["famille", "pro"], horizontal=True,
                               format_func={"famille": "Famille", "pro": "Professionnel"}.get)
             actions = actions[actions["public"].isin([public, "les_deux"])]
-            icones = {"vie": "🆘", "resilience": "🏠", "biens": "📦", "finances": "💶"}
-            plans = {"voiture": "Plan A · en voiture, avant l'arrivée de l'eau",
-                     "a_pied_point_haut": "Plan B · à pied vers le point haut",
-                     "abri_sur_place": "Plan C · à l'abri en hauteur sur place"}
-            for moment, titre_moment in [("avant", "Avant"), ("pendant", "Pendant"), ("apres", "Après")]:
-                bloc = actions[actions["moment"] == moment]
-                if bloc.empty:
-                    continue
-                st.markdown(f"#### {titre_moment} l'inondation")
-                for _, a in bloc.iterrows():
-                    with st.expander(f"{icones.get(a['priorite_libelle'], '')} {a['titre']}"):
-                        st.write(a["action"])
-                        details = []
-                        if a["niveau_evacuation"] in plans:
-                            details.append(f"**Évacuation** : {plans[a['niveau_evacuation']]}")
-                        if a["note_cout"]:
-                            details.append(f"**Coût indicatif** : {a['note_cout']}")
-                        if a["aides"]:
-                            details.append(f"**Aides** : {a['aides']}")
-                        if a["protege_contre"]:
-                            details.append(f"**Protège contre** : {a['protege_contre']}")
-                        details.append(f"**Source officielle** : [{a['source_nom']}]({a['source_url']})")
-                        st.markdown("  \n".join(details))
-            st.caption("🆘 vie · 🏠 logement habitable · 📦 biens · 💶 finances. Recommandations indépendantes, "
+            st.html(menus_recommandations(actions))
+            st.caption("Cliquez sur un menu pour le déplier ; survolez son titre pour voir ce qu'il contient. "
+                       "🆘 vie · 🏠 logement habitable · 📦 biens · 💶 finances. Recommandations indépendantes, "
                        "sans offre partenaire ; coûts indicatifs tirés des documents officiels (souvent HT, prix 2011).")
 
 
