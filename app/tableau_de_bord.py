@@ -196,6 +196,55 @@ with onglet_communes:
                           ORDER BY date_debut DESC""", [fiche["code_insee"]])
         st.dataframe(arretes, hide_index=True, width="stretch")
 
+        # Recommandations adaptées à l'exposition de la commune
+        st.subheader("Que faire ? Recommandations pour cette commune")
+        st.warning("**Les consignes des autorités (préfecture, mairie, Vigicrues, Météo-France) priment toujours** "
+                   "sur ces recommandations. En cas d'ordre d'évacuation ou de mise à l'abri, suivez-le.")
+        zone_inondable = bool(fiche["a_azi"] or fiche["a_tri"] or fiche["a_ppr_inondation"])
+        conditions = ["toutes"] + (["zone_inondable"] if zone_inondable else []) \
+            + (["ppr_inondation"] if fiche["a_ppr_inondation"] else [])
+        actions = lire("""SELECT * FROM actions_prevention
+                          WHERE code_risque = 'inondation' AND list_contains(?, condition_exposition)
+                          ORDER BY CASE moment WHEN 'avant' THEN 1 WHEN 'pendant' THEN 2 ELSE 3 END,
+                                   priorite, id""", [conditions])
+        if actions.empty:
+            st.info("Catalogue non chargé : relancez nettoyage/charger_duckdb.py.")
+        else:
+            raison = ("zone inondable connue (" + ", ".join(
+                n for n, v in [("AZI", fiche["a_azi"]), ("TRI", fiche["a_tri"]),
+                               ("PPR inondation", fiche["a_ppr_inondation"])] if v) + ")"
+                      if zone_inondable else "pas de document de zone inondable : consignes générales seulement")
+            st.caption(f"{len(actions)} actions retenues · {raison} · "
+                       f"{int(fiche['nb_arretes_inondation'])} arrêtés inondation depuis 1982.")
+            public = st.radio("Pour qui ?", ["famille", "pro"], horizontal=True,
+                              format_func={"famille": "Famille", "pro": "Professionnel"}.get)
+            actions = actions[actions["public"].isin([public, "les_deux"])]
+            icones = {"vie": "🆘", "resilience": "🏠", "biens": "📦", "finances": "💶"}
+            plans = {"voiture": "Plan A · en voiture, avant l'arrivée de l'eau",
+                     "a_pied_point_haut": "Plan B · à pied vers le point haut",
+                     "abri_sur_place": "Plan C · à l'abri en hauteur sur place"}
+            for moment, titre_moment in [("avant", "Avant"), ("pendant", "Pendant"), ("apres", "Après")]:
+                bloc = actions[actions["moment"] == moment]
+                if bloc.empty:
+                    continue
+                st.markdown(f"#### {titre_moment} l'inondation")
+                for _, a in bloc.iterrows():
+                    with st.expander(f"{icones.get(a['priorite_libelle'], '')} {a['titre']}"):
+                        st.write(a["action"])
+                        details = []
+                        if a["niveau_evacuation"] in plans:
+                            details.append(f"**Évacuation** : {plans[a['niveau_evacuation']]}")
+                        if a["note_cout"]:
+                            details.append(f"**Coût indicatif** : {a['note_cout']}")
+                        if a["aides"]:
+                            details.append(f"**Aides** : {a['aides']}")
+                        if a["protege_contre"]:
+                            details.append(f"**Protège contre** : {a['protege_contre']}")
+                        details.append(f"**Source officielle** : [{a['source_nom']}]({a['source_url']})")
+                        st.markdown("  \n".join(details))
+            st.caption("🆘 vie · 🏠 logement habitable · 📦 biens · 💶 finances. Recommandations indépendantes, "
+                       "sans offre partenaire ; coûts indicatifs tirés des documents officiels (souvent HT, prix 2011).")
+
 
 # ---------- 2. Stations aujourd'hui ----------
 with onglet_stations:

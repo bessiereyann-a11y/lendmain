@@ -7,7 +7,8 @@ UNION ALL SELECT 'communes', count(*) FROM communes
 UNION ALL SELECT 'points_mesure', count(*) FROM points_mesure
 UNION ALL SELECT 'mesures', count(*) FROM mesures
 UNION ALL SELECT 'evenements', count(*) FROM evenements
-UNION ALL SELECT 'zonages', count(*) FROM zonages;
+UNION ALL SELECT 'zonages', count(*) FROM zonages
+UNION ALL SELECT 'actions_prevention', count(*) FROM actions_prevention;
 
 -- 2. Mesures : période couverte et valeurs par source et indicateur (heures en UTC)
 SELECT source, indicateur, unite, count(*) AS lignes,

@@ -135,6 +135,16 @@ def charger(con):
         FROM read_csv('{fichier("georisques/catnat.csv")}', all_varchar = true)
     """)
 
+    # 7. catalogue des actions de prévention (fichier versionné dans reco/, pas dans data/)
+    con.execute(f"""
+        INSERT INTO actions_prevention
+        SELECT id, code_risque, moment, public, priorite::INTEGER, priorite_libelle, titre, action,
+               nullif(cout_min_eur, '')::DOUBLE, nullif(cout_max_eur, '')::DOUBLE, note_cout,
+               nullif(niveau_evacuation, ''), condition_exposition, protege_contre, aides,
+               offre_partenaire, source_nom, source_url
+        FROM read_csv('{RACINE / "reco" / "actions_inondation.csv"}', all_varchar = true)
+    """)
+
     # 6. zonages : AZI, TRI, PPR
     con.execute(f"""
         INSERT INTO zonages

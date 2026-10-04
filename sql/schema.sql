@@ -8,7 +8,7 @@
 --   evenements        <- georisques.py (arrêtés CatNat)                         collecté
 --   zonages           <- georisques.py (AZI, TRI, PPR)                           collecté
 --   projections       <- DRIAS                                                   à faire
---   actions_prevention <- catalogue reco/                                        à faire
+--   actions_prevention <- reco/actions_inondation.csv (sources officielles)      fait
 --   (prix immobiliers DVF : à faire, table à définir)
 --   Chargement : nettoyage/nettoyer.py (data/brut -> data/propre), puis
 --   nettoyage/charger_duckdb.py (data/propre -> data/lendmain.duckdb).
@@ -84,18 +84,27 @@ CREATE TABLE IF NOT EXISTS projections (
   valeur DOUBLE,
   source TEXT
 );
+-- Catalogue des actions de prévention (source versionnée : reco/actions_inondation.csv)
+-- Uniquement des sources officielles ; aucune offre partenaire (offre_partenaire = 'non')
 CREATE TABLE IF NOT EXISTS actions_prevention (
-  id INTEGER PRIMARY KEY,
+  id TEXT PRIMARY KEY,         -- ex. INO-001
   code_risque TEXT REFERENCES risques(code_risque),
+  moment TEXT,                 -- avant, pendant, apres
+  public TEXT,                 -- famille, pro, les_deux
+  priorite INTEGER,            -- 1 = vie, 2 = résilience (logement), 3 = biens, 4 = finances
+  priorite_libelle TEXT,
   titre TEXT,
-  public TEXT,          -- particulier, pro, les_deux
-  type_bien TEXT,
-  priorite INTEGER,     -- 1 = survie, 2 = logement, 3 = biens, 4 = finances
-  cout_min DOUBLE,
-  cout_max DOUBLE,
+  action TEXT,                 -- en français simple
+  cout_min_eur DOUBLE,         -- ordre de grandeur officiel quand il existe (souvent HT, prix 2011)
+  cout_max_eur DOUBLE,
+  note_cout TEXT,
+  niveau_evacuation TEXT,      -- voiture (Plan A), a_pied_point_haut (Plan B), abri_sur_place (Plan C)
+  condition_exposition TEXT,   -- toutes, zone_inondable (AZI/TRI/PPR), ppr_inondation
   protege_contre TEXT,
   aides TEXT,
-  source TEXT
+  offre_partenaire TEXT,       -- toujours 'non' : recommandations indépendantes
+  source_nom TEXT,
+  source_url TEXT
 );
 -- Probabilités de crue calculées par le modèle J+3 (remplie par modeles/predire_j3.py)
 CREATE TABLE IF NOT EXISTS predictions_crue (
