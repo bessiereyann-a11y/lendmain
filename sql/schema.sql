@@ -97,3 +97,13 @@ CREATE TABLE IF NOT EXISTS actions_prevention (
   aides TEXT,
   source TEXT
 );
+-- Probabilités de crue calculées par le modèle J+3 (remplie par modeles/predire_j3.py)
+CREATE TABLE IF NOT EXISTS predictions_crue (
+  code_point TEXT,       -- station cible, ex. Y145202001 (Saint-Marcel-sur-Aude)
+  jour DATE,             -- jour J où la prévision est faite (le soir)
+  version TEXT,          -- sans_prevision, avec_prevision_arpege
+  probabilite DOUBLE,    -- probabilité de dépasser le seuil entre J+1 et J+3
+  alerte BOOLEAN,        -- probabilite >= 0,5
+  seuil_m3s DOUBLE,
+  periode TEXT           -- apprentissage (résultat flatteur) ou test (résultat honnête)
+);

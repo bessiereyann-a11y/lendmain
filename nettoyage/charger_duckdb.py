@@ -8,6 +8,7 @@ avec les deux commandes ci-dessous.
 Lancement, depuis le dossier LendMain :
     .venv/bin/python nettoyage/nettoyer.py        # data/brut -> data/propre
     .venv/bin/python nettoyage/charger_duckdb.py  # data/propre -> data/lendmain.duckdb
+    .venv/bin/python modeles/predire_j3.py        # probabilités de crue du modèle J+3
 
 ⚠️ Fermez d'abord toute connexion DBeaver ouverte sur data/lendmain.duckdb :
 DuckDB n'accepte qu'un seul programme à la fois pour écrire dans le fichier.
@@ -17,6 +18,8 @@ from pathlib import Path
 
 import duckdb
 import yaml
+
+import exporter_dashboard
 
 RACINE = Path(__file__).resolve().parent.parent
 PROPRE = RACINE / "data" / "propre"
@@ -168,6 +171,9 @@ def main():
 
     charger(con)
     lancer_controles(con)
+    # Vues du dashboard + export CSV/Parquet (sans probabilités du modèle : elles
+    # sont ajoutées ensuite par modeles/predire_j3.py)
+    exporter_dashboard.main(con)
     con.close()
     print(f"\nTerminé. Taille de la base : {BASE.stat().st_size / 1e6:.1f} Mo")
 
