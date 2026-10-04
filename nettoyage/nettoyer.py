@@ -51,7 +51,13 @@ FICHIERS = [
                               "date_publication": "date", "date_collecte": "horodatage"}),
     ("georisques", "zonages", {"date_reference": "date"}),
     ("communes", "communes", {}),
+    # prévisions de pluie archivées (facultatif : seulement si collecte/open_meteo.py a tourné)
+    ("open_meteo", "mesures", {"date_mesure": "horodatage", "date_collecte": "horodatage"}),
+    ("open_meteo", "points", {}),
 ]
+
+# Fichiers dont l'absence n'est pas une erreur (collectes optionnelles)
+FACULTATIFS = {("hubeau", "mesures_journalieres"), ("open_meteo", "mesures"), ("open_meteo", "points")}
 
 # Unité attendue pour chaque indicateur, et plage de valeurs plausibles.
 # Une valeur hors plage n'est pas supprimée : elle est signalée.
@@ -68,6 +74,10 @@ UNITES = {
     "debit_moyen_journalier_m3s": {"unite": "m3/s", "min": 0, "max": 10_000},
     "debit_max_journalier_m3s": {"unite": "m3/s", "min": 0, "max": 10_000},
     "hauteur_max_journaliere_m": {"unite": "m", "min": -10, "max": 20},
+    # pluie prévue par ARPEGE 1, 2 ou 3 jours à l'avance (mm en 1 heure)
+    "pluie_prevue_j1_mm": {"unite": "mm", "min": 0, "max": 250},
+    "pluie_prevue_j2_mm": {"unite": "mm", "min": 0, "max": 250},
+    "pluie_prevue_j3_mm": {"unite": "mm", "min": 0, "max": 250},
 }
 
 
@@ -163,6 +173,7 @@ CLES = {
     "mesures_journalieres": ["code_point", "indicateur", "date_mesure"],
     "stations": ["code_station"],
     "postes": ["code_poste"],
+    "points": ["code_point"],
     # un arrêté peut couvrir plusieurs périodes ou plusieurs périls pour une
     # même commune : la clé inclut donc les dates et le libellé
     "catnat": ["identifiant", "code_insee", "description", "date_debut", "date_fin"],
@@ -256,7 +267,10 @@ def rattacher_communes(donnees):
     for dossier, nom, col_code, col_insee, col_lat, col_lon in [
         ("hubeau", "stations", "code_station", "code_commune_station", "latitude_station", "longitude_station"),
         ("meteo", "postes", "code_poste", "code_insee", "latitude", "longitude"),
+        ("open_meteo", "points", "code_point", "code_insee", "latitude", "longitude"),
     ]:
+        if (dossier, nom) not in donnees:
+            continue
         points = donnees[(dossier, nom)]
         a_corriger = ~points[col_insee].isin(codes_valides)
         for i in points.index[a_corriger]:
@@ -291,7 +305,13 @@ def main():
 
     print("=== Étapes 1 et 2 : dates et unités ===")
     for dossier, nom, colonnes_dates in FICHIERS:
-        source = dernier_fichier(dossier, nom)
+        try:
+            source = dernier_fichier(dossier, nom)
+        except FileNotFoundError:
+            if (dossier, nom) in FACULTATIFS:
+                print(f"{dossier}/{nom} : pas encore collecté, ignoré")
+                continue
+            raise
         # On lit tout en texte : les codes (INSEE, stations) gardent leurs zéros
         df = pd.read_csv(source, dtype=str, keep_default_na=True)
         echecs = convertir_dates(df, colonnes_dates)

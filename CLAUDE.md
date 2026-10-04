@@ -58,7 +58,10 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 - Nettoyage fait (étapes 1 à 5) : nettoyage/nettoyer.py (data/brut -> data/propre), puis
   nettoyage/charger_duckdb.py (data/propre -> data/lendmain.duckdb, recréée à chaque lancement,
   contrôles dans sql/controles.sql). Heures stockées en UTC.
+- Modèle de crue J+3 (Saint-Marcel-sur-Aude) : modeles/crue_j3.py + notebooks 02 (sans prévision),
+  03 (plafond pluie parfaite), 04 (vraies prévisions ARPEGE archivées via collecte/open_meteo.py, depuis 21/01/2024).
+- Clé API Météo-France rangée par Yann dans .env (METEOFRANCE_API_KEY, ignoré par Git) : ne jamais l'afficher.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Modèle de crue J+3 sur le bassin de l'Aude (historique 2015+ disponible), puis dashboard. Restent à collecter : DRIAS, DVF.
+Dashboard (prévisions en direct avec la clé Météo-France), puis catalogue de recommandations. Restent à collecter : DRIAS, DVF.

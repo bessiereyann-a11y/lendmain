@@ -84,6 +84,15 @@ def charger(con):
         FROM read_csv('{fichier("meteo/postes.csv")}', all_varchar = true)
     """)
 
+    # Points de prévision Open-Meteo (mêmes codes que les pluviomètres, source à part)
+    if (PROPRE / "open_meteo/points.csv").exists():
+        con.execute(f"""
+            INSERT INTO points_mesure
+            SELECT code_point, 'open_meteo', nom, NULL, code_insee, latitude::DOUBLE,
+                   longitude::DOUBLE, altitude_m::DOUBLE, type_point, TRUE
+            FROM read_csv('{fichier("open_meteo/points.csv")}', all_varchar = true)
+        """)
+
     # 4. mesures : rivières, pluie, et niveaux des plans d'eau.
     # Les plans d'eau donnent une altitude, pas une hauteur de rivière : on les
     # range sous un indicateur à part pour ne jamais les mélanger.
@@ -98,6 +107,7 @@ def charger(con):
     for chemin, indicateur in [("hubeau/mesures.csv.gz", "indicateur"),
                                ("hubeau/mesures_journalieres.csv.gz", "indicateur"),
                                ("meteo/mesures.csv.gz", "indicateur"),
+                               ("open_meteo/mesures.csv.gz", "indicateur"),
                                ("hubeau/mesures_plans_eau.csv.gz", renommage_plan_eau),
                                ("hubeau/mesures_journalieres_plans_eau.csv.gz", renommage_plan_eau),
                                ("hubeau/mesures_sources.csv.gz", renommage_source),

@@ -142,3 +142,45 @@ def ajouter_pluie_parfaite(jeu_complet):
         jeu[f"pluie_{nom}_future_1j"] = pluie_jour.shift(-1)
         jeu[f"pluie_{nom}_future_3j"] = sum(pluie_jour.shift(-k) for k in range(1, HORIZON_JOURS + 1))
     return jeu
+
+
+def lire_pluie_prevue(chemin_base=BASE):
+    """Pluie journalière PRÉVUE par ARPEGE (Open-Meteo), moyenne par groupe de postes.
+
+    Renvoie une colonne par groupe et par échéance, ex. « orbieu_j2 » = pluie du
+    jour prévue environ 2 jours avant, moyenne des postes côté Orbieu.
+    """
+    con = duckdb.connect(str(chemin_base), read_only=True)
+    df = con.sql("""
+        SELECT code_point, indicateur, date_mesure::DATE AS jour, sum(valeur) AS pluie_jour
+        FROM mesures
+        WHERE source = 'open_meteo'
+        GROUP BY ALL
+    """).df()
+    con.close()
+    df["echeance"] = df["indicateur"].str.extract(r"_(j\d)_")[0]
+    prevue = pd.DataFrame()
+    for nom, groupe in [("orbieu", PLUVIO_ORBIEU), ("aude", PLUVIO_AUDE)]:
+        sous = df[df["code_point"].isin(groupe)]
+        moyenne = sous.groupby(["jour", "echeance"])["pluie_jour"].mean().unstack()
+        moyenne.columns = [f"{nom}_{e}" for e in moyenne.columns]
+        prevue = moyenne if prevue.empty else prevue.join(moyenne, how="outer")
+    prevue.index = pd.to_datetime(prevue.index)
+    return prevue
+
+
+def ajouter_pluie_prevue(jeu_complet, chemin_base=BASE):
+    """Remplit les colonnes « pluie future » avec les VRAIES prévisions ARPEGE.
+
+    Mêmes noms de colonnes que ajouter_pluie_parfaite, pour pouvoir utiliser le
+    même modèle : le jour J, la pluie de J+k est celle prévue environ k jours avant,
+    donc calculée vers le jour J (ce qu'on savait vraiment ce jour-là).
+    Les jours sans prévision archivée (avant le 21/01/2024) restent vides.
+    """
+    jeu = jeu_complet.copy()
+    prevue = lire_pluie_prevue(chemin_base).reindex(jeu.index)
+    for nom in ["orbieu", "aude"]:
+        jeu[f"pluie_{nom}_future_1j"] = prevue[f"{nom}_j1"].shift(-1)
+        jeu[f"pluie_{nom}_future_3j"] = sum(prevue[f"{nom}_j{k}"].shift(-k)
+                                            for k in range(1, HORIZON_JOURS + 1))
+    return jeu
