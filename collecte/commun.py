@@ -51,6 +51,27 @@ def lire_config():
         return yaml.safe_load(f)
 
 
+def lire_cle_api(nom):
+    """Lit une clé d'API dans le fichier .env (à la racine du projet).
+
+    Le fichier .env contient des lignes NOM=valeur. Il est ignoré par Git
+    (voir .gitignore) : les clés ne partent jamais sur GitHub. On cherche
+    d'abord une variable d'environnement du même nom, puis le fichier.
+    Ne jamais afficher la valeur renvoyée (print, logs, captures d'écran).
+    """
+    import os
+
+    if os.environ.get(nom):
+        return os.environ[nom]
+    fichier = RACINE / ".env"
+    if fichier.exists():
+        for ligne in fichier.read_text(encoding="utf-8").splitlines():
+            cle, _, valeur = ligne.partition("=")
+            if cle.strip() == nom:
+                return valeur.strip().strip('"').strip("'")
+    raise RuntimeError(f"Clé {nom} introuvable : l'ajouter dans le fichier .env (ligne {nom}=...)")
+
+
 def maintenant_utc():
     """Date et heure actuelles en temps universel."""
     return datetime.now(timezone.utc)
