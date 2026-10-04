@@ -1,0 +1,9 @@
+# Réglages de Streamlit pour Lendmain
+[browser]
+# Ne pas envoyer de statistiques d'utilisation à Streamlit
+gatherUsageStats = false
+
+[server]
+# L'application n'est accessible que depuis ce Mac (pas depuis le réseau)
+address = "localhost"
+port = 8501

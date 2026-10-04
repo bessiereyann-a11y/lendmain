@@ -1,0 +1,242 @@
+"""Tableau de bord Lendmain (version 1) : risque inondation dans l'Aude et l'Hérault.
+
+Application web locale construite avec Streamlit : chaque fois qu'on change un
+filtre, Streamlit relance ce script de haut en bas et redessine la page.
+
+Elle lit la base data/lendmain.duckdb en LECTURE SEULE (aucune modification),
+à travers les vues de sql/vues_dashboard.sql.
+
+Lancement, depuis le dossier LendMain :
+    .venv/bin/streamlit run app/tableau_de_bord.py
+La page s'ouvre dans le navigateur (adresse http://localhost:8501).
+
+Avant de relancer charger_duckdb.py ou predire_j3.py, fermer l'application
+(Ctrl+C dans le Terminal) : DuckDB n'accepte pas qu'un programme écrive dans
+la base pendant qu'un autre la lit.
+"""
+
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+
+RACINE = Path(__file__).resolve().parent.parent
+BASE = RACINE / "data" / "lendmain.duckdb"
+NOMS_DEPARTEMENTS = {"11": "Aude (11)", "34": "Hérault (34)"}
+COULEURS_STATUT = {"normal": "#2f855a", "à surveiller": "#dd6b20",
+                   "au-dessus du seuil": "#c53030", "pas de seuil": "#a0aec0"}
+
+st.set_page_config(page_title="Lendmain · Inondations", page_icon="🌊", layout="wide")
+
+
+# ---------- Lecture des données ----------
+# @st.cache_data garde le résultat en mémoire : la requête n'est refaite que si
+# ses paramètres changent (ou au bout de 10 minutes), ce qui rend la page rapide.
+
+@st.cache_data(ttl=600)
+def lire(requete, parametres=None):
+    """Exécute une requête SQL sur la base, en lecture seule, et renvoie un tableau."""
+    with duckdb.connect(str(BASE), read_only=True) as con:
+        con.execute("SET TimeZone = 'UTC'")
+        return con.execute(requete, parametres or []).df()
+
+
+# ---------- En-tête ----------
+st.title("🌊 Lendmain · Risque inondation dans l'Aude et l'Hérault")
+st.caption("Prototype de portfolio (données publiques). **Les consignes de Vigicrues, de Météo-France "
+           "et des autorités priment toujours** : ce tableau de bord n'est pas un outil d'alerte officiel.")
+
+if not BASE.exists():
+    st.error("La base data/lendmain.duckdb est introuvable. Lancez d'abord nettoyage/charger_duckdb.py "
+             "puis modeles/predire_j3.py.")
+    st.stop()
+
+onglet_communes, onglet_stations, onglet_courbes, onglet_modele = st.tabs(
+    ["🏘️ Communes", "📍 Stations aujourd'hui", "📈 Débits et pluie", "🔮 Modèle J+3"])
+
+
+# ---------- 1. Communes ----------
+with onglet_communes:
+    communes = lire("SELECT * FROM v_communes_risque")
+    communes["département"] = communes["departement"].map(NOMS_DEPARTEMENTS)
+
+    col_filtre, col_commune = st.columns([1, 2])
+    deps = col_filtre.multiselect("Département", list(NOMS_DEPARTEMENTS.values()),
+                                  default=list(NOMS_DEPARTEMENTS.values()))
+    choix = communes[communes["département"].isin(deps)]
+    nom_commune = col_commune.selectbox("Commune (pour voir sa fiche)",
+                                        ["—"] + sorted(choix["nom"].unique().tolist()))
+
+    # Indicateurs en haut de page
+    a, b, c, d = st.columns(4)
+    a.metric("Communes", f"{len(choix):,}".replace(",", " "))
+    b.metric("Arrêtés inondation (1982-2026)", f"{choix['nb_arretes_inondation'].sum():,}".replace(",", " "))
+    c.metric("Communes avec un PPR inondation", f"{choix['a_ppr_inondation'].sum():,}")
+    d.metric("Communes en TRI", f"{choix['a_tri'].sum():,}")
+
+    # Carte : un point par commune, plus gros et plus foncé quand il y a eu beaucoup d'arrêtés
+    carte = px.scatter_map(
+        choix, lat="latitude", lon="longitude", size="nb_arretes_inondation",
+        color="nb_arretes_inondation", color_continuous_scale="Blues", size_max=18,
+        hover_name="nom",
+        hover_data={"population": ":,", "nb_arretes_inondation": True, "a_azi": True,
+                    "a_tri": True, "a_ppr_inondation": True, "latitude": False, "longitude": False},
+        labels={"nb_arretes_inondation": "Arrêtés inondation", "a_azi": "Atlas zones inondables",
+                "a_tri": "Territoire à risque (TRI)", "a_ppr_inondation": "PPR inondation"},
+        zoom=7.3, center={"lat": 43.35, "lon": 3.0}, map_style="open-street-map", height=560)
+    carte.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+    st.plotly_chart(carte, width="stretch")
+    st.caption("Source : Géorisques (arrêtés de catastrophe naturelle « inondations et coulées de boue », "
+               "AZI, TRI, PPR), INSEE via geo.api.gouv.fr. Un point = le centre de la commune.")
+
+    if nom_commune != "—":
+        fiche = choix[choix["nom"] == nom_commune].iloc[0]
+        st.subheader(f"Fiche : {fiche['nom']} ({fiche['département']})")
+        f1, f2, f3 = st.columns(3)
+        f1.metric("Population", f"{fiche['population']:,}".replace(",", " "))
+        f2.metric("Arrêtés inondation", int(fiche["nb_arretes_inondation"]),
+                  help="Nombre d'arrêtés de catastrophe naturelle pour inondation depuis 1982")
+        f3.metric("Dont depuis 2000", int(fiche["nb_arretes_inondation_depuis_2000"]))
+        oui_non = lambda v: "oui" if v else "non"
+        st.markdown(f"- Atlas des zones inondables (AZI) : **{oui_non(fiche['a_azi'])}**\n"
+                    f"- Territoire à risque important d'inondation (TRI) : **{oui_non(fiche['a_tri'])}**\n"
+                    f"- Plan de prévention du risque inondation (PPR) : **{oui_non(fiche['a_ppr_inondation'])}**")
+        arretes = lire("""SELECT date_debut AS début, date_fin AS fin, date_publication AS publication_JO, description
+                          FROM evenements WHERE code_insee = ? AND code_risque = 'inondation'
+                          ORDER BY date_debut DESC""", [fiche["code_insee"]])
+        st.dataframe(arretes, hide_index=True, width="stretch")
+
+
+# ---------- 2. Stations aujourd'hui ----------
+with onglet_stations:
+    stations = lire("SELECT * FROM v_stations_dernier_niveau")
+    dernier = stations["date_releve_utc"].max()
+    st.markdown(f"Dernier relevé disponible : **{dernier:%d/%m/%Y %H:%M} UTC** "
+                "(données Hub'Eau, mises à jour en relançant la collecte).")
+
+    compte = stations["statut"].value_counts()
+    cols = st.columns(len(COULEURS_STATUT))
+    for col, statut in zip(cols, COULEURS_STATUT):
+        col.metric(statut.capitalize(), int(compte.get(statut, 0)))
+
+    carte_st = px.scatter_map(
+        stations, lat="latitude", lon="longitude", color="statut",
+        color_discrete_map=COULEURS_STATUT, hover_name="nom",
+        hover_data={"cours_eau": True, "debit_m3s": True, "seuil_debit_m3s": ":.0f",
+                    "ratio_seuil": True, "hauteur_m": True, "latitude": False, "longitude": False},
+        labels={"debit_m3s": "Débit (m³/s)", "seuil_debit_m3s": "Seuil (m³/s)",
+                "ratio_seuil": "Part du seuil", "hauteur_m": "Hauteur (m)", "cours_eau": "Cours d'eau"},
+        zoom=7.3, center={"lat": 43.35, "lon": 3.0}, map_style="open-street-map", height=520)
+    carte_st.update_traces(marker=dict(size=11))
+    carte_st.update_layout(margin=dict(l=0, r=0, t=0, b=0), legend_title_text="Statut")
+    st.plotly_chart(carte_st, width="stretch")
+    st.caption("Seuil = débit dépassé 1 jour sur 100 entre 2015 et 2022 à cette station (seuil statistique, "
+               "pas un seuil officiel Vigicrues). « À surveiller » = plus de la moitié du seuil.")
+
+    tableau = stations[["nom", "cours_eau", "debit_m3s", "seuil_debit_m3s", "ratio_seuil",
+                        "hauteur_m", "statut", "date_releve_utc"]].sort_values("ratio_seuil", ascending=False)
+    st.dataframe(tableau, hide_index=True, width="stretch",
+                 column_config={"nom": "Station", "cours_eau": "Cours d'eau", "debit_m3s": "Débit (m³/s)",
+                                "seuil_debit_m3s": st.column_config.NumberColumn("Seuil (m³/s)", format="%.0f"),
+                                "ratio_seuil": st.column_config.ProgressColumn(
+                                    "Part du seuil", min_value=0.0, max_value=1.0, format="%.2f"),
+                                "hauteur_m": "Hauteur (m)", "statut": "Statut",
+                                "date_releve_utc": "Relevé (UTC)"})
+
+
+# ---------- 3. Débits et pluie ----------
+with onglet_courbes:
+    liste = lire("""SELECT DISTINCT code_point, nom, cours_eau FROM v_debits_journaliers
+                    WHERE debit_max_m3s IS NOT NULL ORDER BY cours_eau, nom""")
+    liste["libelle"] = liste["nom"]
+    par_defaut = liste.index[liste["code_point"] == "Y145202001"]  # Saint-Marcel-sur-Aude
+    c1, c2 = st.columns([2, 1])
+    libelle = c1.selectbox("Station de rivière", liste["libelle"],
+                           index=int(par_defaut[0]) if len(par_defaut) else 0)
+    code = liste.loc[liste["libelle"] == libelle, "code_point"].iloc[0]
+    periode = c2.date_input("Période", value=(pd.Timestamp("2018-09-01"), pd.Timestamp("2018-12-31")),
+                            min_value=pd.Timestamp("2015-01-01"), max_value=pd.Timestamp.today())
+    if isinstance(periode, tuple) and len(periode) == 2:
+        debut, fin = periode
+    else:
+        st.info("Choisissez une date de début et une date de fin.")
+        st.stop()
+
+    debits = lire("""SELECT jour, debit_max_m3s, debit_moyen_m3s FROM v_debits_journaliers
+                     WHERE code_point = ? AND jour BETWEEN ? AND ? ORDER BY jour""", [code, debut, fin])
+    seuil = lire("SELECT seuil_debit_m3s FROM v_seuils_stations WHERE code_point = ?", [code])
+    # Pluie : moyenne des pluviomètres dans un rayon d'environ 30 km autour de la station
+    pluie = lire("""
+        WITH station AS (SELECT latitude, longitude FROM points_mesure
+                         WHERE source = 'hubeau' AND code_point = ?)
+        SELECT v.jour, round(avg(v.pluie_mm), 1) AS pluie_mm, count(DISTINCT v.code_point) AS nb_postes
+        FROM v_pluie_journaliere v, station s
+        WHERE v.jour BETWEEN ? AND ?
+          AND abs(v.latitude - s.latitude) < 0.27 AND abs(v.longitude - s.longitude) < 0.37
+        GROUP BY v.jour ORDER BY v.jour""", [code, debut, fin])
+
+    fig = go.Figure()
+    fig.add_bar(x=pluie["jour"], y=pluie["pluie_mm"], name="Pluie (mm/jour, postes proches)",
+                marker_color="#90cdf4", yaxis="y2")
+    fig.add_scatter(x=debits["jour"], y=debits["debit_max_m3s"], name="Débit max (m³/s)",
+                    line=dict(color="#2b6cb0", width=2))
+    fig.add_scatter(x=debits["jour"], y=debits["debit_moyen_m3s"], name="Débit moyen (m³/s)",
+                    line=dict(color="#2b6cb0", width=1, dash="dot"))
+    if not seuil.empty:
+        fig.add_hline(y=seuil["seuil_debit_m3s"].iloc[0], line_dash="dash", line_color="#c05621",
+                      annotation_text=f"seuil {seuil['seuil_debit_m3s'].iloc[0]:.0f} m³/s")
+    fig.update_layout(
+        height=480, margin=dict(l=10, r=10, t=30, b=10), hovermode="x unified",
+        yaxis=dict(title="Débit (m³/s)", rangemode="tozero"),
+        # pluie sur un 2e axe, retourné (les barres « tombent » du haut, comme la pluie)
+        # plage x3 : les barres de pluie n'occupent que le tiers haut du graphique
+        yaxis2=dict(title="Pluie (mm)", overlaying="y", side="right", showgrid=False,
+                    range=[max(pluie["pluie_mm"].max(), 1) * 3, 0]),
+        legend=dict(orientation="h", y=1.08))
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Débits journaliers : Hub'Eau (observations élaborées). Pluie : Météo-France, moyenne des "
+               "pluviomètres situés à environ 30 km ou moins de la station. Par défaut : la crue d'octobre 2018.")
+
+
+# ---------- 4. Modèle J+3 ----------
+with onglet_modele:
+    st.markdown("**Question posée chaque soir** : l'Aude à Saint-Marcel-sur-Aude va-t-elle dépasser son seuil "
+                "de crue dans les 3 prochains jours ? Le modèle (forêt aléatoire) donne une probabilité ; "
+                "l'alerte se déclenche à 50 %.")
+    alertes = lire("SELECT * FROM v_alertes_modele ORDER BY jour")
+    if alertes.empty:
+        st.warning("Pas encore de probabilités : lancez modeles/predire_j3.py.")
+        st.stop()
+
+    versions = {"avec_prevision_arpege": "Avec prévisions de pluie ARPEGE (depuis 2024)",
+                "sans_prevision": "Sans prévision (pluie déjà tombée seulement)"}
+    version = st.radio("Version du modèle", list(versions), format_func=versions.get, horizontal=True)
+    choisi = alertes[alertes["version"] == version]
+    annees = sorted(pd.to_datetime(choisi["jour"]).dt.year.unique())
+    annee_debut, annee_fin = st.select_slider("Années", options=annees, value=(annees[0], annees[-1]))
+    choisi = choisi[pd.to_datetime(choisi["jour"]).dt.year.between(annee_debut, annee_fin)]
+
+    fig = go.Figure()
+    fig.add_scatter(x=choisi["jour"], y=choisi["debit_max_jour_m3s"], name="Débit max observé (m³/s)",
+                    line=dict(color="#2b6cb0", width=1.2))
+    fig.add_hline(y=choisi["seuil_m3s"].iloc[0], line_dash="dash", line_color="#c05621",
+                  annotation_text=f"seuil {choisi['seuil_m3s'].iloc[0]:.0f} m³/s")
+    fig.add_scatter(x=choisi["jour"], y=choisi["probabilite"] * 100, name="Probabilité de crue à J+3 (%)",
+                    line=dict(color="#dd6b20", width=1.2), yaxis="y2")
+    fig.update_layout(height=460, margin=dict(l=10, r=10, t=30, b=10), hovermode="x unified",
+                      yaxis=dict(title="Débit (m³/s)", rangemode="tozero"),
+                      yaxis2=dict(title="Probabilité (%)", overlaying="y", side="right", range=[0, 100],
+                                  showgrid=False),
+                      legend=dict(orientation="h", y=1.08))
+    st.plotly_chart(fig, width="stretch")
+
+    test = choisi[choisi["periode"] == "test"]
+    st.info(f"Sur la période affichée : **{int(choisi['alerte'].sum())} jours en alerte**. "
+            f"Les années 2015-2022 ont servi à l'apprentissage : le modèle y paraît meilleur qu'il ne l'est. "
+            f"Seule la période de test ({len(test):,} jours affichés, à partir de 2023) montre sa vraie qualité. "
+            "Détails et limites : notebooks 02 à 04.".replace(",", " "))
+    st.caption("Seuil statistique (99e centile 2015-2022), pas un seuil officiel. Probabilités calculées par "
+               "modeles/predire_j3.py ; prévisions archivées ARPEGE via Open-Meteo.")
