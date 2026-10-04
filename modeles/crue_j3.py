@@ -127,3 +127,18 @@ def ajouter_cible(jeu, seuil):
 def colonnes_indices(jeu):
     """Liste des colonnes utilisées comme indices (tout sauf la cible et le futur)."""
     return [c for c in jeu.columns if c not in ("qmax_3j_suivants", "crue_3j")]
+
+
+def ajouter_pluie_parfaite(jeu_complet):
+    """Ajoute la pluie RÉELLEMENT tombée les jours suivants, comme une prévision parfaite.
+
+    ⚠️ Ce n'est PAS utilisable en vrai : le jour J, personne ne connaît la pluie
+    exacte de J+1 à J+3. Ça sert uniquement à mesurer un PLAFOND : la meilleure
+    performance qu'on pourrait espérer avec une prévision de pluie sans erreur.
+    """
+    jeu = jeu_complet.copy()
+    for nom in ["orbieu", "aude"]:
+        pluie_jour = jeu[f"pluie_{nom}_1j"]
+        jeu[f"pluie_{nom}_future_1j"] = pluie_jour.shift(-1)
+        jeu[f"pluie_{nom}_future_3j"] = sum(pluie_jour.shift(-k) for k in range(1, HORIZON_JOURS + 1))
+    return jeu
