@@ -47,7 +47,7 @@ Python (pandas, requests), DuckDB pour commencer (schéma dans sql/schema.sql), 
 ## Maquettes
 Esquisse produit, directions de marque et logos : https://claude.ai/artifact/QecG5eDZACLECMF7MAUWNo
 
-## Avancement (3 octobre 2026)
+## Avancement (4 octobre 2026)
 - Phase 0 terminée : environnement Python, Git (dépôt privé GitHub), départements choisis.
 - Collecteurs écrits et testés (sortie dans data/brut/, format commun dans collecte/commun.py) :
   hubeau_hydrometrie.py (hauteurs et débits temps réel, option --depuis pour l'historique journalier),
@@ -60,8 +60,17 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   contrôles dans sql/controles.sql). Heures stockées en UTC.
 - Modèle de crue J+3 (Saint-Marcel-sur-Aude) : modeles/crue_j3.py + notebooks 02 (sans prévision),
   03 (plafond pluie parfaite), 04 (vraies prévisions ARPEGE archivées via collecte/open_meteo.py, depuis 21/01/2024).
+- Tableau de bord Streamlit (app/tableau_de_bord.py, lancement : .venv/bin/streamlit run app/tableau_de_bord.py) :
+  onglet En direct (Hub'Eau temps réel + pluie Météo-France + prévision ARPEGE Open-Meteo, un modèle par jeu de
+  stations qui transmettent, modeles/direct_j3.py), communes (carte, fiche, recommandations en menus dépliants),
+  stations, débits/pluie, historique du modèle. Vues SQL dans sql/vues_dashboard.sql, export CSV/Parquet dans
+  data/propre/dashboard pour un outil BI ; probabilités via modeles/predire_j3.py (à relancer après charger_duckdb.py).
+- Catalogue de recommandations : reco/actions_inondation.csv (27 actions, sources officielles uniquement, aucune
+  offre partenaire), chargé dans actions_prevention. Peu de contenu spécifique « pro » : à compléter.
+- Ne pas lancer de serveur Streamlit de test pendant que Yann utilise le tableau de bord (ports 8501/8502).
 - Clé API Météo-France rangée par Yann dans .env (METEOFRANCE_API_KEY, ignoré par Git) : ne jamais l'afficher.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard (prévisions en direct avec la clé Météo-France), puis catalogue de recommandations. Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; prévisions AROME avec la clé
+Météo-France ; recommandations « pro » ; modèle J+3 sur l'Hérault. Restent à collecter : DRIAS, DVF.
