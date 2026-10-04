@@ -11,7 +11,8 @@ Trois sources, toutes ouvertes et sans clé :
    (le même modèle météo que celui qui a servi à tester le modèle, notebook 04).
 
 Le modèle (forêt aléatoire avec prévisions) est réentraîné sur 2015-2022 à
-partir de la base, exactement comme dans modeles/predire_j3.py.
+partir de la base, en ne gardant que les stations qui transmettent aujourd'hui
+(voir entrainer_pour) : une station muette ne laisse pas de case vide.
 
 Limites affichées dans l'application : une station sans données récentes
 devient une case vide (le modèle fait avec, mais il est moins fiable) ; la pluie
@@ -21,10 +22,12 @@ d'aujourd'hui n'est connue que jusqu'à la dernière mise à jour Météo-France
 import io
 import time
 from datetime import timedelta
+from functools import lru_cache
 
 import pandas as pd
 import requests
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import confusion_matrix, precision_score, recall_score
 
 import crue_j3
 
@@ -32,19 +35,65 @@ URL_HUBEAU = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/observations_tr"
 URL_METEO = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/BASE/HOR/H_11_latest-2025-2026.csv.gz"
 URL_PREVISION = "https://api.open-meteo.com/v1/forecast"
 FIN_APPRENTISSAGE = "2023-01-01"
+DEBUT_TEST = "2024-01-21"  # début de l'archive des prévisions ARPEGE
 
 
-def entrainer():
-    """Entraîne la forêt aléatoire « avec prévisions » sur 2015-2022 ; renvoie (modèle, seuil, indices)."""
+@lru_cache(maxsize=1)
+def jeux_de_base():
+    """Prépare une seule fois les tableaux historiques (apprentissage et test).
+
+    - apprentissage : 2015-2022, pluie future = pluie réellement tombée (notebook 04) ;
+    - test : à partir du 21/01/2024, pluie future = vraie prévision ARPEGE archivée.
+    """
     jeu_complet, qmax_cible = crue_j3.construire_jeu()
     seuil = qmax_cible[qmax_cible.index < FIN_APPRENTISSAGE].dropna().quantile(0.99)
     avec_obs = crue_j3.ajouter_cible(crue_j3.ajouter_pluie_parfaite(jeu_complet), seuil)
-    indices = crue_j3.colonnes_indices(avec_obs)
-    app = avec_obs[avec_obs.index < FIN_APPRENTISSAGE].dropna(
-        subset=[c for c in indices if "future" in c])
+    avec_prev = crue_j3.ajouter_cible(crue_j3.ajouter_pluie_prevue(jeu_complet), seuil)
+    futures = [c for c in crue_j3.colonnes_indices(avec_obs) if "future" in c]
+    app = avec_obs[avec_obs.index < FIN_APPRENTISSAGE].dropna(subset=futures)
+    jours_test = avec_prev.dropna(subset=futures).index.intersection(avec_obs.dropna(subset=futures).index)
+    jours_test = jours_test[jours_test >= DEBUT_TEST]
+    return seuil, app, avec_obs, avec_prev, jours_test, qmax_cible
+
+
+@lru_cache(maxsize=None)
+def entrainer_pour(stations_presentes):
+    """Entraîne un modèle qui n'utilise QUE les stations qui transmettent aujourd'hui.
+
+    Idée simple : si une station est muette, plutôt que de laisser une case vide
+    (que le modèle n'a presque jamais vue en apprentissage), on entraîne un modèle
+    qui ne connaît pas du tout cette station. Il garde toujours la pluie
+    (observée et prévue) et la saison. Un modèle par combinaison de stations,
+    gardé en mémoire (@lru_cache) pour ne pas le réentraîner à chaque clic.
+
+    Renvoie un dictionnaire : modèle, seuil, indices utilisés et scores de test
+    (même protocole que le notebook 04 : test 2024-2026 avec les vraies prévisions).
+    """
+    seuil, app, avec_obs, avec_prev, jours_test, qmax_cible = jeux_de_base()
+    absentes = [s for s in crue_j3.STATIONS_DEBIT.values() if s not in stations_presentes]
+    indices = [c for c in crue_j3.colonnes_indices(avec_obs)
+               if not any(c.startswith(f"{s}_") for s in absentes)]
     modele = RandomForestClassifier(n_estimators=300, min_samples_leaf=5, class_weight="balanced",
                                     random_state=0, n_jobs=-1).fit(app[indices], app["crue_3j"])
-    return modele, seuil, indices
+
+    # Scores sur la période de test, avec les vraies prévisions ARPEGE
+    y_test = avec_obs.loc[jours_test, "crue_3j"]
+    p_test = modele.predict(avec_prev.loc[jours_test, indices])
+    vn, fp, fn, vp = confusion_matrix(y_test, p_test, labels=[0, 1]).ravel()
+    # Épisodes vus 1 à 3 jours avant le premier jour de dépassement
+    depasse = (qmax_cible > seuil).astype(int)
+    debuts = depasse[(depasse == 1) & (depasse.shift(1) == 0)].index
+    debuts = debuts[debuts >= DEBUT_TEST]
+    alertes = pd.Series(p_test, index=jours_test)
+    vus = sum(alertes.reindex(pd.date_range(d - timedelta(days=3), d - timedelta(days=1))).fillna(0).max() == 1
+              for d in debuts)
+    scores = {"rappel": recall_score(y_test, p_test, zero_division=0),
+              "precision": precision_score(y_test, p_test, zero_division=0),
+              "crues_manquees": int(fn), "fausses_alertes": int(fp),
+              "episodes_vus": int(vus), "episodes": len(debuts),
+              "periode": f"{jours_test.min():%d/%m/%Y} - {jours_test.max():%d/%m/%Y}"}
+    return {"modele": modele, "seuil": seuil, "indices": indices, "scores": scores,
+            "stations": list(stations_presentes)}
 
 
 def telecharger(url, params=None, essais=3, delai=30):
@@ -124,7 +173,7 @@ def pluie_prevue():
     return pd.DataFrame(colonnes)
 
 
-def calculer(modele, seuil, indices):
+def calculer():
     """Télécharge les données du jour et renvoie un dictionnaire de résultats à afficher."""
     aujourd_hui = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
     # Chaque source est téléchargée à part, pour dire clairement laquelle a échoué
@@ -162,8 +211,12 @@ def calculer(modele, seuil, indices):
         ligne[f"pluie_{nom}_future_1j"] = prevue[f"pluie_{nom}_moy"].get(demain[0])
         ligne[f"pluie_{nom}_future_3j"] = prevue[f"pluie_{nom}_moy"].reindex(demain).sum(min_count=1)
 
-    probabilite = float(modele.predict_proba(ligne[indices])[:, 1][0])
+    # Choix du modèle selon les stations qui transmettent aujourd'hui
     stations_vides = [s for s in crue_j3.STATIONS_DEBIT.values() if pd.isna(ligne[f"{s}_qmax"].iloc[0])]
+    presentes = tuple(s for s in crue_j3.STATIONS_DEBIT.values() if s not in stations_vides)
+    choisi = entrainer_pour(presentes)
+    seuil = choisi["seuil"]
+    probabilite = float(choisi["modele"].predict_proba(ligne[choisi["indices"]])[:, 1][0])
     return {
         "jour": aujourd_hui.date(),
         "probabilite": probabilite,
@@ -176,13 +229,14 @@ def calculer(modele, seuil, indices):
                             "Aude": ligne["pluie_aude_future_3j"].iloc[0]},
         "prevision_par_jour": prevue.reindex(demain)[["pluie_orbieu_moy", "pluie_aude_moy"]].round(1),
         "stations_sans_donnees_du_jour": stations_vides,
+        "stations_utilisees": list(presentes),
+        "scores_modele": choisi["scores"],
         "fraicheur_stations": fraicheur,
         "derniere_heure_pluie_utc": derniere_heure_pluie,
     }
 
 
 if __name__ == "__main__":
-    modele, seuil, indices = entrainer()
-    resultat = calculer(modele, seuil, indices)
+    resultat = calculer()
     for cle, valeur in resultat.items():
         print(f"{cle} : {valeur}")

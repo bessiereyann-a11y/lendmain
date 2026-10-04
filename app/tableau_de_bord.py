@@ -60,12 +60,13 @@ onglet_direct, onglet_communes, onglet_stations, onglet_courbes, onglet_modele =
 
 # ---------- 0. En direct ----------
 # Le modèle est entraîné une seule fois par session (@st.cache_resource le garde en mémoire)
-@st.cache_resource(show_spinner="Entraînement du modèle (une seule fois)…")
-def modele_direct():
+@st.cache_resource
+def module_direct():
+    """Charge modeles/direct_j3.py une seule fois (ses modèles restent en mémoire)."""
     import sys
     sys.path.append(str(RACINE / "modeles"))
     import direct_j3
-    return direct_j3, *direct_j3.entrainer()
+    return direct_j3
 
 
 with onglet_direct:
@@ -75,8 +76,7 @@ with onglet_direct:
     if st.button("🔄 Actualiser", type="primary"):
         with st.spinner("Téléchargement des données du jour…"):
             try:
-                direct_j3, modele, seuil_m, indices_m = modele_direct()
-                st.session_state["direct"] = direct_j3.calculer(modele, seuil_m, indices_m)
+                st.session_state["direct"] = module_direct().calculer()
                 st.session_state["direct_heure"] = pd.Timestamp.now(tz="Europe/Paris")
             except Exception as erreur:  # réseau coupé, service indisponible...
                 st.error(f"Impossible de récupérer les données en direct : {erreur}")
@@ -95,6 +95,9 @@ with onglet_direct:
         c2.metric("Alerte du modèle (≥ 50 %)", "OUI" if resultat["alerte"] else "non")
         c3.metric("Seuil de crue (statistique)", f"{resultat['seuil']:.0f} m³/s")
         st.caption(f"Calculé le {heure:%d/%m/%Y à %H:%M} (heure de Paris), pour le jour {resultat['jour']:%d/%m/%Y}.")
+        if 0.4 <= p <= 0.6:
+            st.info("Probabilité **proche du seuil d'alerte** (entre 40 et 60 %) : le résultat peut basculer "
+                    "d'un côté ou de l'autre à la prochaine actualisation. À lire comme « situation à surveiller ».")
 
         c4, c5 = st.columns(2)
         with c4:
@@ -116,13 +119,25 @@ with onglet_direct:
                        "(Météo-France met ce fichier à jour une fois par jour). Les heures suivantes "
                        "d'aujourd'hui sont complétées par la prévision ARPEGE.")
 
+        # Quel modèle a servi, et ce qu'il vaut sur la période de test
+        utilisees = resultat["stations_utilisees"]
+        sc = resultat["scores_modele"]
+        st.markdown("**Modèle utilisé aujourd'hui** : "
+                    + (("débits de " + ", ".join(noms.get(s, s) for s in utilisees) + " + pluie et prévisions")
+                       if utilisees else "pluie observée et prévue seulement (aucune station de débit ne transmet)"))
+        st.caption(f"Ce modèle a été entraîné sans les stations muettes. Sur la période de test "
+                   f"({sc['periode']}, vraies prévisions ARPEGE) : rappel {sc['rappel']:.0%} "
+                   f"({sc['crues_manquees']} jours de crue manqués), précision {sc['precision']:.0%} "
+                   f"({sc['fausses_alertes']} fausses alertes), {sc['episodes_vus']} épisode(s) sur "
+                   f"{sc['episodes']} vus 1 à 3 jours à l'avance. Avec les 6 stations : rappel 93 %, précision 74 %.")
+
         # Avertissements honnêtes sur la qualité du calcul du jour
         vides = resultat["stations_sans_donnees_du_jour"]
         if vides:
             st.warning("⚠️ Pas de débit aujourd'hui pour : " + ", ".join(noms.get(v, v) for v in vides)
-                       + ". Le modèle calcule quand "
-                       "même, mais avec des cases vides : la probabilité est **moins fiable**. "
-                       "Certaines stations n'émettent plus en temps réel (panne, maintenance).")
+                       + ". Le calcul utilise un modèle entraîné sans ces stations (scores ci-dessus) : "
+                       "il reste utile mais un peu moins précis. Certaines stations n'émettent plus en "
+                       "temps réel (panne, maintenance).")
         if "st_marcel" in vides:
             st.warning("⚠️ La station cible elle-même (Saint-Marcel) ne transmet pas aujourd'hui : "
                        "impossible de vérifier son niveau actuel.")
