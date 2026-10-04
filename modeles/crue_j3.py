@@ -71,27 +71,34 @@ def lire_pluie(con):
         GROUP BY ALL
     """).df()
     par_poste = df.pivot_table(index="jour", columns="code_point", values="pluie_jour")
+    return pluie_par_groupe(par_poste)
+
+
+def pluie_par_groupe(par_poste):
+    """Pluie journalière moyenne et maximale par groupe, à partir d'une colonne par poste."""
     pluie = pd.DataFrame(index=par_poste.index)
     for nom, groupe in [("orbieu", PLUVIO_ORBIEU), ("aude", PLUVIO_AUDE)]:
-        pluie[f"pluie_{nom}_moy"] = par_poste[groupe].mean(axis=1)
-        pluie[f"pluie_{nom}_max"] = par_poste[groupe].max(axis=1)
+        presents = [c for c in groupe if c in par_poste.columns]
+        pluie[f"pluie_{nom}_moy"] = par_poste[presents].mean(axis=1)
+        pluie[f"pluie_{nom}_max"] = par_poste[presents].max(axis=1)
     return pluie
 
 
-def construire_jeu(chemin_base=BASE):
-    """Tableau final : une ligne par jour J, les indices connus à J et la cible.
+def calculer_indices(debits, pluie):
+    """Calcule les indices de chaque jour à partir des débits et de la pluie journaliers.
 
-    Renvoie aussi le débit max de la station cible (utile pour fixer le seuil).
+    Utilisée pour l'historique (construire_jeu) ET pour le calcul du jour en
+    direct (modeles/direct_j3.py) : les deux passent exactement par les mêmes règles.
+    Renvoie (indices, débit max de la station cible).
     """
-    con = duckdb.connect(str(chemin_base), read_only=True)
-    debits = lire_debits(con)
-    pluie = lire_pluie(con)
-    con.close()
-
     # Calendrier complet : un jour manquant devient une ligne vide (NaN)
     jours = pd.date_range(min(debits.index.min(), pluie.index.min()),
                           max(debits.index.max(), pluie.index.max()), freq="D")
     df = debits.reindex(jours).join(pluie.reindex(jours))
+    for station in STATIONS_DEBIT.values():  # une station absente devient une colonne vide
+        for suffixe in ["qmax", "qmoy"]:
+            if f"{station}_{suffixe}" not in df:
+                df[f"{station}_{suffixe}"] = np.nan
 
     indices = pd.DataFrame(index=jours)
     # Pluie : cumuls sur 1, 3 et 7 jours qui se terminent le jour J
@@ -115,6 +122,18 @@ def construire_jeu(chemin_base=BASE):
     futur = pd.concat([qmax_cible.shift(-k) for k in range(1, HORIZON_JOURS + 1)], axis=1)
     indices["qmax_3j_suivants"] = futur.max(axis=1, skipna=False)  # inconnu si un jour manque
     return indices, qmax_cible
+
+
+def construire_jeu(chemin_base=BASE):
+    """Tableau final : une ligne par jour J, les indices connus à J et la cible.
+
+    Renvoie aussi le débit max de la station cible (utile pour fixer le seuil).
+    """
+    con = duckdb.connect(str(chemin_base), read_only=True)
+    debits = lire_debits(con)
+    pluie = lire_pluie(con)
+    con.close()
+    return calculer_indices(debits, pluie)
 
 
 def ajouter_cible(jeu, seuil):

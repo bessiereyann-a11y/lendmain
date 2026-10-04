@@ -54,8 +54,80 @@ if not BASE.exists():
              "puis modeles/predire_j3.py.")
     st.stop()
 
-onglet_communes, onglet_stations, onglet_courbes, onglet_modele = st.tabs(
-    ["🏘️ Communes", "📍 Stations aujourd'hui", "📈 Débits et pluie", "🔮 Modèle J+3"])
+onglet_direct, onglet_communes, onglet_stations, onglet_courbes, onglet_modele = st.tabs(
+    ["⚡ En direct", "🏘️ Communes", "📍 Stations (dernière collecte)", "📈 Débits et pluie", "🔮 Modèle J+3"])
+
+
+# ---------- 0. En direct ----------
+# Le modèle est entraîné une seule fois par session (@st.cache_resource le garde en mémoire)
+@st.cache_resource(show_spinner="Entraînement du modèle (une seule fois)…")
+def modele_direct():
+    import sys
+    sys.path.append(str(RACINE / "modeles"))
+    import direct_j3
+    return direct_j3, *direct_j3.entrainer()
+
+
+with onglet_direct:
+    st.markdown("**Probabilité de crue à Saint-Marcel-sur-Aude dans les 3 prochains jours, calculée maintenant** "
+                "à partir des débits Hub'Eau en temps réel, de la pluie observée par Météo-France et de la "
+                "prévision de pluie ARPEGE (Open-Meteo).")
+    if st.button("🔄 Actualiser", type="primary"):
+        with st.spinner("Téléchargement des données du jour…"):
+            try:
+                direct_j3, modele, seuil_m, indices_m = modele_direct()
+                st.session_state["direct"] = direct_j3.calculer(modele, seuil_m, indices_m)
+                st.session_state["direct_heure"] = pd.Timestamp.now(tz="Europe/Paris")
+            except Exception as erreur:  # réseau coupé, service indisponible...
+                st.error(f"Impossible de récupérer les données en direct : {erreur}")
+
+    resultat = st.session_state.get("direct")
+    if resultat is None:
+        st.info("Cliquez sur « Actualiser » (environ 15 secondes la première fois).")
+    else:
+        heure = st.session_state["direct_heure"]
+        noms = {"carcassonne": "Carcassonne", "trebes": "Trèbes", "puicheric": "Puichéric",
+                "luc_orbieu": "Luc-sur-Orbieu", "villedaigne": "Villedaigne", "st_marcel": "Saint-Marcel"}
+        p = resultat["probabilite"]
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Probabilité de crue à J+3", f"{p:.0%}",
+                  help="Probabilité que le débit max dépasse le seuil entre demain et dans 3 jours")
+        c2.metric("Alerte du modèle (≥ 50 %)", "OUI" if resultat["alerte"] else "non")
+        c3.metric("Seuil de crue (statistique)", f"{resultat['seuil']:.0f} m³/s")
+        st.caption(f"Calculé le {heure:%d/%m/%Y à %H:%M} (heure de Paris), pour le jour {resultat['jour']:%d/%m/%Y}.")
+
+        c4, c5 = st.columns(2)
+        with c4:
+            st.markdown("**Pluie sur 7 jours, jusqu'à ce soir** (moyenne des pluviomètres)")
+            st.write({k: f"{v:.1f} mm" for k, v in resultat["pluie_7j"].items()})
+            st.markdown("**Dont aujourd'hui** (observé + prévu pour les heures restantes)")
+            st.write({k: f"{v:.1f} mm" for k, v in resultat["pluie_aujourdhui"].items()})
+            st.markdown("**Pluie prévue par ARPEGE, jour par jour** (mm)")
+            prevision = resultat["prevision_par_jour"].rename(
+                columns={"pluie_orbieu_moy": "côté Orbieu", "pluie_aude_moy": "côté Aude"})
+            prevision.index = prevision.index.strftime("%a %d/%m")
+            st.dataframe(prevision)
+        with c5:
+            st.markdown("**Fraîcheur des données de débit**")
+            fraicheur = resultat["fraicheur_stations"].rename("dernier relevé (UTC)")
+            fraicheur.index = [noms.get(i, i) for i in fraicheur.index]
+            st.dataframe(fraicheur)
+            st.caption(f"Pluie observée connue jusqu'à {resultat['derniere_heure_pluie_utc']:%d/%m %H:%M} UTC "
+                       "(Météo-France met ce fichier à jour une fois par jour). Les heures suivantes "
+                       "d'aujourd'hui sont complétées par la prévision ARPEGE.")
+
+        # Avertissements honnêtes sur la qualité du calcul du jour
+        vides = resultat["stations_sans_donnees_du_jour"]
+        if vides:
+            st.warning("⚠️ Pas de débit aujourd'hui pour : " + ", ".join(noms.get(v, v) for v in vides)
+                       + ". Le modèle calcule quand "
+                       "même, mais avec des cases vides : la probabilité est **moins fiable**. "
+                       "Certaines stations n'émettent plus en temps réel (panne, maintenance).")
+        if "st_marcel" in vides:
+            st.warning("⚠️ La station cible elle-même (Saint-Marcel) ne transmet pas aujourd'hui : "
+                       "impossible de vérifier son niveau actuel.")
+    st.caption("Ce calcul est un prototype. **En cas de doute, suivez Vigicrues (vigicrues.gouv.fr) et les "
+               "consignes des autorités.**")
 
 
 # ---------- 1. Communes ----------
