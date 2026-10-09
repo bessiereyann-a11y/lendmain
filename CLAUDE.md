@@ -72,6 +72,9 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 - Prévision AROME (Météo-France, API WCS, maille 1 km, jusqu'à +51 h) : collecte/meteofrance_arome.py
   (clé lue par commun.lire_cle_api, environ 1 min car une requête par heure). Bouton « Comparer avec AROME »
   dans l'onglet En direct : affichage seulement, le modèle J+3 utilise toujours ARPEGE.
+- Notebook 05 (9 octobre) : vent marin de sud-est, pression, humidité de l'air et du sol (collecte/open_meteo_atmosphere.py,
+  ERA5 + prévisions ECMWF, lus par modeles/atmosphere_j3.py, hors DuckDB). Gain quasi nul car redondant avec la pluie
+  prévue : le modèle J+3 du 04 est conservé. Archive du vent prévu ARPEGE chez Open-Meteo : seulement depuis août 2026.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
