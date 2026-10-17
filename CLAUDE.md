@@ -84,7 +84,12 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   Test ARPEGE 2024-2026 : 75 inondations dont 51 le 18/12/2025 (Hérault) ; 7 vues sur 75 aux seuils appris sur le passé.
   ARPEGE sous-estime les gros cumuls ; baisser le seuil à 50 mm donne ~50 % vues mais ~16 jours d'alerte à tort/commune/an.
   La zone touchée est bien vue la veille, pas la commune : piste = pré-vigilance par zone, archiver AROME, ensembles, radar.
+- Notebook 08 (17 octobre) : pré-vigilance par zone (10 zones k-moyennes). Pluie parfaite : ~70 % des gros épisodes vus
+  pour ~4 jours d'alerte à tort/zone/an ; ARPEGE 2024-2026 : 0 gros épisode sur 6 à 80 mm. ARPEGE n'est pas biaisé en
+  fréquence (correction par quantiles inutile) : il rate le moment et le lieu. Conclusion : pas d'alerte maison J+1 à J+3
+  hors grandes rivières, relayer la vigilance. AROME archivé chaque jour depuis le 17/10/2026 (collecte/archiver_arome.sh,
+  tâche planifiée de l'app Claude à 9 h ; launchd/cron bloqués par macOS sur le Bureau).
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; pré-alerte évaluée par zone plutôt que par commune. Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; tester AROME quand assez d'épisodes archivés. Restent à collecter : DRIAS, DVF.
