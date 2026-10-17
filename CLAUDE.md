@@ -80,7 +80,11 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   parfaite : ~80 % des inondations vues pour ~2,5 jours d'alerte à tort par commune et par an, régression logistique à peine
   meilleure que la règle « pluie à venir ≥ 80 mm ». Test ARPEGE 2024-2026 : 1 inondation vue sur 9 (ARPEGE a raté l'orage
   du 15/12/2025) ; trop peu d'épisodes pour conclure. Pistes : Hérault, archiver AROME, prévisions d'ensemble, lame d'eau radar.
+- Notebook 07 (17 octobre) : même pré-alerte sur Aude + Hérault (36 pluviomètres, ARPEGE collecté sur 36 postes).
+  Test ARPEGE 2024-2026 : 75 inondations dont 51 le 18/12/2025 (Hérault) ; 7 vues sur 75 aux seuils appris sur le passé.
+  ARPEGE sous-estime les gros cumuls ; baisser le seuil à 50 mm donne ~50 % vues mais ~16 jours d'alerte à tort/commune/an.
+  La zone touchée est bien vue la veille, pas la commune : piste = pré-vigilance par zone, archiver AROME, ensembles, radar.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault. Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; pré-alerte évaluée par zone plutôt que par commune. Restent à collecter : DRIAS, DVF.
