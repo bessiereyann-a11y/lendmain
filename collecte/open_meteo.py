@@ -12,8 +12,9 @@ Pour ARPEGE, cette archive commence le 21 janvier 2024.
 il les aurait eues à l'époque (et non la pluie réellement tombée).
 
 Ce script :
-1. lit les coordonnées des pluviomètres du bassin de l'Aude utilisés par le
-   modèle (modeles/crue_j3.py), dans le dernier fichier de postes Météo-France ;
+1. lit les coordonnées des pluviomètres utilisés par le modèle de crue J+3
+   (modeles/crue_j3.py) et par la pré-alerte par commune
+   (modeles/prealerte_communes.py), dans le dernier fichier de postes Météo-France ;
 2. demande à Open-Meteo les prévisions archivées en ces points, année par année ;
 3. met les valeurs au format commun (indicateurs pluie_prevue_j1_mm, j2, j3) ;
 4. enregistre dans data/brut/open_meteo/ : les points et les prévisions.
@@ -34,6 +35,7 @@ from commun import (DOSSIER_BRUT, RACINE, enregistrer, maintenant_utc,
 
 sys.path.append(str(RACINE / "modeles"))
 import crue_j3  # noqa: E402  (liste des pluviomètres du modèle)
+import prealerte_communes  # noqa: E402  (pluviomètres de la pré-alerte par commune)
 
 URL_API = "https://previous-runs-api.open-meteo.com/v1/forecast"
 SOURCE = "open_meteo"
@@ -50,10 +52,12 @@ VARIABLES = {
 
 
 def lire_points():
-    """Coordonnées des pluviomètres du modèle, depuis le dernier fichier de postes."""
+    """Coordonnées des pluviomètres des deux modèles, depuis le dernier fichier de postes."""
     fichier = sorted((DOSSIER_BRUT / "meteo").glob("postes_[0-9]*.csv"))[-1]
     postes = pd.read_csv(fichier, dtype={"code_poste": str, "code_insee": str})
-    codes = crue_j3.PLUVIO_ORBIEU + crue_j3.PLUVIO_AUDE
+    # Union des deux listes, sans doublon (la plupart des postes sont communs)
+    codes = sorted(set(crue_j3.PLUVIO_ORBIEU + crue_j3.PLUVIO_AUDE
+                       + prealerte_communes.PLUVIO_COMMUNES))
     points = postes[postes["code_poste"].isin(codes)][
         ["code_poste", "nom", "latitude", "longitude", "altitude_m", "code_insee"]]
     # Même identifiant que le pluviomètre, pour pouvoir comparer prévu et observé
@@ -112,7 +116,7 @@ def mettre_au_format_commun(points, reponses, date_collecte):
 def main():
     date_collecte = maintenant_utc()
     points = lire_points()
-    print(f"1/3 {len(points)} points (pluviomètres du modèle J+3)")
+    print(f"1/3 {len(points)} points (pluviomètres du modèle J+3 et de la pré-alerte)")
 
     print(f"2/3 Prévisions ARPEGE archivées depuis le {DEBUT_ARCHIVE}")
     reponses_par_point = [[] for _ in range(len(points))]
