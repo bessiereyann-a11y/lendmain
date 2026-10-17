@@ -75,6 +75,11 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 - Notebook 05 (9 octobre) : vent marin de sud-est, pression, humidité de l'air et du sol (collecte/open_meteo_atmosphere.py,
   ERA5 + prévisions ECMWF, lus par modeles/atmosphere_j3.py, hors DuckDB). Gain quasi nul car redondant avec la pluie
   prévue : le modèle J+3 du 04 est conservé. Archive du vent prévu ARPEGE chez Open-Meteo : seulement depuis août 2026.
+- Notebook 06 (17 octobre) : pré-alerte J+1 à J+3 par commune (Aude), cible = débuts d'inondation CatNat, pluie des
+  3 pluviomètres voisins (modeles/prealerte_communes.py ; ARPEGE désormais collecté sur 16 postes). 2015-2022 avec pluie
+  parfaite : ~80 % des inondations vues pour ~2,5 jours d'alerte à tort par commune et par an, régression logistique à peine
+  meilleure que la règle « pluie à venir ≥ 80 mm ». Test ARPEGE 2024-2026 : 1 inondation vue sur 9 (ARPEGE a raté l'orage
+  du 15/12/2025) ; trop peu d'épisodes pour conclure. Pistes : Hérault, archiver AROME, prévisions d'ensemble, lame d'eau radar.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
