@@ -303,7 +303,7 @@ def tout_charger(departements=DEPARTEMENTS, chemin_base=BASE):
     return donnees
 
 
-def evaluer(jeu, alerte, debuts):
+def evaluer(jeu, alerte, debuts, cle="code_insee"):
     """Bilan d'une série d'alertes (0/1, une par ligne de jeu), compté comme un humain le ferait.
 
     - épisodes vus : pour chaque inondation reconnue (une commune, un jour de
@@ -311,13 +311,15 @@ def evaluer(jeu, alerte, debuts):
       jours avant ?
     - fausses alertes : jours d'alerte sans inondation reconnue dans les 3 jours,
       ramenés à « par commune et par an » (plus parlant qu'un pourcentage).
+    cle : "code_insee" pour des alertes par commune, "zone" pour des alertes par zone
+    (jeu et debuts doivent alors avoir une colonne zone).
     """
     alerte = pd.Series(np.asarray(alerte), index=jeu.index)
-    alertes = set(zip(jeu.loc[alerte == 1, "code_insee"], jeu.loc[alerte == 1, "jour"]))
+    alertes = set(zip(jeu.loc[alerte == 1, cle], jeu.loc[alerte == 1, "jour"]))
     periode = debuts[(debuts["jour"] > jeu["jour"].min())
                      & (debuts["jour"] <= jeu["jour"].max() + pd.Timedelta(days=HORIZON_JOURS))]
     vus = [any((c, j - pd.Timedelta(days=k)) in alertes for k in range(1, HORIZON_JOURS + 1))
-           for c, j in zip(periode["code_insee"], periode["jour"])]
+           for c, j in zip(periode[cle], periode["jour"])]
     nb_fausses = int(((alerte == 1) & (jeu["crue_3j"] == 0)).sum())
     nb_annees = jeu["jour"].nunique() / 365.25
     return {
@@ -325,16 +327,93 @@ def evaluer(jeu, alerte, debuts):
         "vus 1 à 3 j avant": int(sum(vus)),
         "rappel": round(sum(vus) / len(periode), 2) if len(periode) else np.nan,
         "fausses alertes": nb_fausses,
-        "fausses alertes / commune / an": round(nb_fausses / jeu["code_insee"].nunique() / nb_annees, 2),
+        f"fausses alertes / {'commune' if cle == 'code_insee' else cle} / an":
+            round(nb_fausses / jeu[cle].nunique() / nb_annees, 2),
     }
 
 
-def episodes_vus(jeu, alerte, debuts):
+def episodes_vus(jeu, alerte, debuts, cle="code_insee"):
     """Détail épisode par épisode (commune, jour de début) : vu ou manqué."""
     alerte = pd.Series(np.asarray(alerte), index=jeu.index)
-    alertes = set(zip(jeu.loc[alerte == 1, "code_insee"], jeu.loc[alerte == 1, "jour"]))
+    alertes = set(zip(jeu.loc[alerte == 1, cle], jeu.loc[alerte == 1, "jour"]))
     periode = debuts[(debuts["jour"] > jeu["jour"].min())
                      & (debuts["jour"] <= jeu["jour"].max() + pd.Timedelta(days=HORIZON_JOURS))].copy()
     periode["vu"] = [any((c, j - pd.Timedelta(days=k)) in alertes for k in range(1, HORIZON_JOURS + 1))
-                     for c, j in zip(periode["code_insee"], periode["jour"])]
-    return periode.sort_values(["jour", "code_insee"])
+                     for c, j in zip(periode[cle], periode["jour"])]
+    return periode.sort_values(["jour", cle])
+
+
+# --- Pré-vigilance par zone (notebook 08) ---------------------------------
+
+def definir_zones(communes, nb_zones=10):
+    """Regroupe les communes en zones de communes voisines (méthode des k-moyennes).
+
+    L'algorithme place nb_zones « centres » sur la carte, puis rattache chaque
+    commune au centre le plus proche, en ajustant les centres jusqu'à ce que
+    les groupes soient stables. random_state fixe : mêmes zones à chaque lancement.
+    Renvoie une Series code_insee -> numéro de zone (1 à nb_zones, d'ouest en est).
+    """
+    from sklearn.cluster import KMeans
+    # Une latitude vaut ~111 km, une longitude ~81 km à cette latitude :
+    # on corrige pour que les distances soient à peu près en km.
+    xy = np.column_stack([communes["longitude"] * 81, communes["latitude"] * 111])
+    km = KMeans(n_clusters=nb_zones, n_init=10, random_state=0).fit(xy)
+    # Numéroter les zones d'ouest en est, pour qu'elles soient faciles à lire
+    ordre = np.argsort(np.argsort(km.cluster_centers_[:, 0])) + 1
+    return pd.Series(ordre[km.labels_], index=communes["code_insee"].values, name="zone")
+
+
+# Indices d'une zone : le pire de ses communes (pluie la plus forte), la moyenne
+# pour l'historique, et la saison.
+INDICES_ZONE = [
+    "pluie_1j_max", "pluie_3j_max", "pluie_7j_max",
+    "pluie_future_3j_max", "pluie_future_3j_moy", "pluie_future_pire_jour_max",
+    "nb_arretes_avant_2015_moy", "saison_sin", "saison_cos",
+]
+
+
+def jeu_par_zone(jeu, zones):
+    """Passe du tableau commune × jour au tableau zone × jour.
+
+    Cible : 1 si au moins une commune de la zone a une inondation reconnue
+    qui commence en J+1, J+2 ou J+3.
+    """
+    j = jeu.assign(zone=jeu["code_insee"].map(zones))
+    agg = j.groupby(["zone", "jour"]).agg(
+        pluie_1j_max=("pluie_1j_max_voisins", "max"),
+        pluie_3j_max=("pluie_3j_max_voisins", "max"),
+        pluie_7j_max=("pluie_7j_max_voisins", "max"),
+        pluie_future_3j_max=("pluie_future_3j_max_voisins", lambda x: x.max(skipna=False)),
+        pluie_future_3j_moy=("pluie_future_3j_proche", "mean"),
+        pluie_future_pire_jour_max=("pluie_future_pire_jour_max_voisins", lambda x: x.max(skipna=False)),
+        nb_arretes_avant_2015_moy=("nb_arretes_avant_2015", "mean"),
+        saison_sin=("saison_sin", "first"),
+        saison_cos=("saison_cos", "first"),
+        crue_3j=("crue_3j", "max"),
+    )
+    return agg.reset_index()
+
+
+def episodes_par_zone(debuts, zones):
+    """Épisodes à l'échelle des zones : un par zone et par jour de début,
+    avec le nombre de communes reconnues inondées (colonne n)."""
+    dz = debuts.assign(zone=debuts["code_insee"].map(zones))
+    return dz.groupby(["zone", "jour"]).size().rename("n").reset_index()
+
+
+def evaluer_zones(jeu_zone, alerte, episodes, seuil_gros=3):
+    """Bilan d'alertes par zone, en séparant gros et petits épisodes.
+
+    - gros épisodes : au moins seuil_gros communes inondées dans la zone le même jour ;
+    - communes couvertes : communes inondées dont la zone était en alerte 1 à 3 jours avant.
+    """
+    e = episodes_vus(jeu_zone, alerte, episodes[["zone", "jour"]], cle="zone").merge(episodes, on=["zone", "jour"])
+    gros, petits = e[e["n"] >= seuil_gros], e[e["n"] < seuil_gros]
+    r = evaluer(jeu_zone, alerte, episodes[["zone", "jour"]], cle="zone")
+    return {
+        "gros épisodes vus": f"{int(gros['vu'].sum())} / {len(gros)}",
+        "petits épisodes vus": f"{int(petits['vu'].sum())} / {len(petits)}",
+        "communes inondées couvertes": f"{int((e['vu'] * e['n']).sum())} / {int(e['n'].sum())}",
+        "part des communes couvertes": round((e["vu"] * e["n"]).sum() / e["n"].sum(), 2) if len(e) else np.nan,
+        "fausses alertes / zone / an": r["fausses alertes / zone / an"],
+    }
