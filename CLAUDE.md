@@ -89,7 +89,11 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   fréquence (correction par quantiles inutile) : il rate le moment et le lieu. Conclusion : pas d'alerte maison J+1 à J+3
   hors grandes rivières, relayer la vigilance. AROME archivé chaque jour depuis le 17/10/2026 (collecte/archiver_arome.sh,
   tâche planifiée de l'app Claude à 9 h ; launchd/cron bloqués par macOS sur le Bureau).
+- Notebook 09 + docs/alerte_maison_diagnostic.md (17 octobre) : pluie radar Coméphore (data.gouv, 1 km, horaire, depuis 1997,
+  données brutes dans data/brut/comephore) sur décembre 2025. 380 communes > 100 mm/24 h pour 60 arrêtés ; les communes en aval
+  du fleuve Hérault inondées avec 30-40 mm sur place. Il manque surtout la pluie sur le bassin versant amont rapportée à sa
+  période de retour (logique APIC / Vigicrues Flash), puis l'horizon de quelques heures (radar, AROME-PI) et les ensembles (PE-AROME).
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; tester AROME quand assez d'épisodes archivés. Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; alerte maison : suivre le plan de docs/alerte_maison_diagnostic.md (climatologie Coméphore, bassins BD Topage, rejeu). Restent à collecter : DRIAS, DVF.
