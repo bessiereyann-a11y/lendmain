@@ -14,7 +14,8 @@ contiennent que ce qui est connu le soir de J, plus la pluie des 3 jours
 suivants, qui sera soit la pluie tombée (apprentissage, « prévision parfaite »),
 soit la pluie PRÉVUE par ARPEGE (test honnête).
 
-Ce module est utilisé par notebooks/06_prealerte_communes_aude.ipynb.
+Ce module est utilisé par notebooks/06_prealerte_communes_aude.ipynb (Aude seule)
+et notebooks/07_prealerte_communes_aude_herault.ipynb (Aude + Hérault).
 """
 
 from pathlib import Path
@@ -26,7 +27,8 @@ import pandas as pd
 RACINE = Path(__file__).resolve().parent.parent
 BASE = RACINE / "data" / "lendmain.duckdb"
 
-DEPARTEMENT = "11"  # Aude
+# Départements étudiés par défaut (11 = Aude). Le notebook 07 passe ("11", "34").
+DEPARTEMENTS = ("11",)
 HORIZON_JOURS = 3
 DEBUT_DONNEES = "2015-01-01"  # début de l'historique de pluie collecté
 
@@ -51,6 +53,28 @@ PLUVIO_COMMUNES = [
     "11260002",  # Mouthoumet
     "11262005",  # Narbonne
     "11412001",  # Villardebelle
+    # Hérault (34), mêmes règles. Écartés : Octon (s'arrête en 2018),
+    # Marsillargues (s'arrête en janvier 2026) et les postes ouverts après 2015.
+    "34028003",  # Bédarieux
+    "34032002",  # Béziers-Courtade
+    "34055003",  # Castanet-le-Haut
+    "34064003",  # Le Caylar
+    "34107006",  # Murat-sur-Vèbre
+    "34150001",  # Marseillan
+    "34154001",  # Montpellier-Aéroport
+    "34178001",  # Murviel-lès-Béziers
+    "34205001",  # Les Plans
+    "34209002",  # Béziers-Vias
+    "34217001",  # Prades-le-Lez
+    "34237001",  # Roujan
+    "34239002",  # Saint-André-de-Sangonis
+    "34269001",  # Saint-Jean-de-Minervois
+    "34274001",  # Saint-Martin-de-Londres
+    "34301002",  # Sète
+    "34306001",  # Soumont
+    "34311001",  # Pézenas
+    "34317001",  # La Vacquerie
+    "34337001",  # Villeneuve-lès-Maguelone
 ]
 
 # Nombre de pluviomètres voisins regardés pour chaque commune
@@ -70,8 +94,13 @@ def distance_km(lat1, lon1, lat2, lon2):
     return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
-def lire_communes(con):
-    """Communes de l'Aude, avec ce qu'on sait d'elles AVANT 2015 (pas de triche).
+def liste_sql(departements):
+    """("11", "34") -> "'11', '34'" pour l'insérer dans une requête SQL."""
+    return ", ".join(f"'{d}'" for d in departements)
+
+
+def lire_communes(con, departements=DEPARTEMENTS):
+    """Communes des départements choisis, avec ce qu'on sait d'elles AVANT 2015 (pas de triche).
 
     - nb_arretes_avant_2015 : inondations reconnues entre 1982 et 2014,
       un bon résumé de la « sensibilité » de la commune ;
@@ -90,14 +119,17 @@ def lire_communes(con):
                      AND date_debut < DATE '{DEBUT_DONNEES}'
                    GROUP BY 1) h USING (code_insee)
         LEFT JOIN v_communes_risque v USING (code_insee)
-        WHERE c.departement = '{DEPARTEMENT}'
+        WHERE c.departement IN ({liste_sql(departements)})
         ORDER BY c.code_insee
     """).df()
 
 
-def lire_pluviometres(con):
-    """Coordonnées des pluviomètres retenus."""
-    codes = ", ".join(f"'{c}'" for c in PLUVIO_COMMUNES)
+def lire_pluviometres(con, departements=DEPARTEMENTS):
+    """Coordonnées des pluviomètres retenus dans les départements choisis.
+
+    Le numéro d'un poste commence par le code du département (11069001 -> Aude).
+    """
+    codes = ", ".join(f"'{c}'" for c in PLUVIO_COMMUNES if c[:2] in departements)
     return con.sql(f"""
         SELECT code_point, nom, latitude, longitude FROM points_mesure
         WHERE code_point IN ({codes}) AND source = 'meteo'
@@ -173,13 +205,13 @@ def pluie_future_prevue(prevue, jours):
             for k in range(1, HORIZON_JOURS + 1)}
 
 
-def lire_cible(con):
+def lire_cible(con, departements=DEPARTEMENTS):
     """Jours de DÉBUT d'inondation reconnue, par commune : (code_insee, jour)."""
     types = ", ".join(f"'{t}'" for t in TYPES_GARDES)
     df = con.sql(f"""
         SELECT DISTINCT code_insee, date_debut AS jour FROM evenements
         WHERE code_risque = 'inondation' AND description IN ({types})
-          AND code_insee LIKE '{DEPARTEMENT}%' AND date_debut >= DATE '{DEBUT_DONNEES}'
+          AND left(code_insee, 2) IN ({liste_sql(departements)}) AND date_debut >= DATE '{DEBUT_DONNEES}'
     """).df()
     df["jour"] = pd.to_datetime(df["jour"])
     return df
@@ -250,22 +282,22 @@ INDICES = [
 ]
 
 
-def tout_charger(chemin_base=BASE):
+def tout_charger(departements=DEPARTEMENTS, chemin_base=BASE):
     """Lit tout ce qu'il faut depuis DuckDB, en une fois.
 
     Renvoie un dictionnaire : communes, pluviomètres, voisins, pluie observée,
     pluie prévue (ARPEGE) et débuts d'épisodes reconnus.
     """
     con = duckdb.connect(str(chemin_base), read_only=True)
-    communes = lire_communes(con)
-    pluvios = lire_pluviometres(con)
+    communes = lire_communes(con, departements)
+    pluvios = lire_pluviometres(con, departements)
     donnees = {
         "communes": communes,
         "pluvios": pluvios,
         "voisins": voisins(communes, pluvios),
         "obs": lire_pluie_observee(con),
         "prevue": lire_pluie_prevue(con),
-        "debuts": lire_cible(con),
+        "debuts": lire_cible(con, departements),
     }
     con.close()
     return donnees
