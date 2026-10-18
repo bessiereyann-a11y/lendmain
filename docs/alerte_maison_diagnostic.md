@@ -64,3 +64,11 @@ C'est la logique d'APIC et de Vigicrues Flash, mais adressée directement aux fa
 - Aucun de ces éléments n'a encore été testé au-delà du seul mois de décembre 2025.
 - Un service qui alerte des particuliers engage une responsabilité. Il faudra un avis juridique avant de lancer une alerte maison, au-delà d'un relais des alertes officielles.
 - La valeur de Lendmain ne dépend pas de cette alerte : la préparation (plan familial, évacuation, recommandations) et le risque futur restent la différence.
+
+## 6. Résultat du test décisif (18 octobre 2026, notebook 10)
+
+Sur 2015-2026, avec 1 jour d'alerte par commune et par an, la pluie radar rapportée à la pluie habituelle de la commune repère
+**82 % des 994 inondations reconnues** (contre 74 % pour la pluie brute, radar ou pluviomètres). Le cumul sur le bassin versant
+en amont n'apporte qu'un petit gain, et seulement pour les communes en aval des grandes rivières. Le test est donc à moitié positif :
+l'alerte « Agissez » fondée sur la pluie qui tombe est réaliste, mais le bassin versant n'est pas la pièce manquante.
+L'étape suivante est de mesurer combien d'heures d'avance cette alerte aurait laissé.

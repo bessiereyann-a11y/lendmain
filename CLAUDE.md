@@ -93,7 +93,12 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   données brutes dans data/brut/comephore) sur décembre 2025. 380 communes > 100 mm/24 h pour 60 arrêtés ; les communes en aval
   du fleuve Hérault inondées avec 30-40 mm sur place. Il manque surtout la pluie sur le bassin versant amont rapportée à sa
   période de retour (logique APIC / Vigicrues Flash), puis l'horizon de quelques heures (radar, AROME-PI) et les ensembles (PE-AROME).
+- Notebook 10 (18 octobre) : test décisif 2015-2026 avec la pluie radar Coméphore (collecte/comephore.py, 140 mois découpés
+  dans data/brut/comephore/zone_AAAAMM.npz ; relief IGN collecte/relief.py ; bassins et séries par commune modeles/bassins.py,
+  séries dans data/propre/comephore_communes). À 1 jour d'alerte/commune/an : pluie brute 74 % des 994 inondations vues
+  (radar = pluviomètres), pluie ÷ pluie habituelle (médiane des maxima annuels) 82 %. Le bassin amont n'aide qu'un peu
+  (grandes rivières 81 % vs 78 %). Test à moitié positif : détection possible, gain du bassin infirmé. Prochain test : avance en heures.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
-Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; alerte maison : suivre le plan de docs/alerte_maison_diagnostic.md (climatologie Coméphore, bassins BD Topage, rejeu). Restent à collecter : DRIAS, DVF.
+Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; alerte maison : mesurer l'avance en heures de l'alerte radar (notebook 10), puis radar en direct + AROME-PI. Restent à collecter : DRIAS, DVF.
