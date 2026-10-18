@@ -98,6 +98,10 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   séries dans data/propre/comephore_communes). À 1 jour d'alerte/commune/an : pluie brute 74 % des 994 inondations vues
   (radar = pluviomètres), pluie ÷ pluie habituelle (médiane des maxima annuels) 82 %. Le bassin amont n'aide qu'un peu
   (grandes rivières 81 % vs 78 %). Test à moitié positif : détection possible, gain du bassin infirmé. Prochain test : avance en heures.
+- Notebook 11 (18 octobre) : viser 90 %. Score retenu (bassins.score_alerte) = max(moyenne des rapports locaux 3 h et 24 h,
+  rapport bassin 24 h), référence = moyenne des maxima annuels lissée sur 10 km. Vérifié sur 2021-2026 jamais vues (référence
+  calculée sur 2015-2020) : 90,8 % des inondations vues pendant la période officielle de l'arrêté (début-1 à fin+1, max 7 j),
+  mais 60 % avec ±1 jour autour du début (décembre 2025). Sol mouillé, voisins, population, historique, saison, gradient boosting : aucun gain.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape

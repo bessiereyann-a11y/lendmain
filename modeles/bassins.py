@@ -237,11 +237,56 @@ def recall_a_budget(t, colonne, cle_inondations, budget_par_commune_an=1.0, fene
     """
     nb_annees = t["jour"].nunique() / 365.25
     nb_alertes = int(budget_par_commune_an * t["code_insee"].nunique() * nb_annees)
-    seuil = t[colonne].nlargest(nb_alertes).min()
-    alerte = t.loc[t[colonne] >= seuil, ["code_insee", "jour"]]
+    # exactement nb_alertes jours d'alerte : les plus fortes valeurs (en cas d'égalité, on coupe)
+    plus_forts = t[colonne].nlargest(nb_alertes).index
+    seuil = t.loc[plus_forts, colonne].min()
+    alerte = t.loc[plus_forts, ["code_insee", "jour"]]
     en_alerte = set(zip(alerte["code_insee"], alerte["jour"]))
     import pandas as pd
     vues = [any((c, j + pd.Timedelta(days=k)) in en_alerte for k in range(-fenetre, fenetre + 1))
             for c, j in cle_inondations]
     return {"seuil": round(float(seuil), 2), "inondations vues": int(sum(vues)),
             "inondations": len(cle_inondations), "rappel": round(sum(vues) / max(len(cle_inondations), 1), 2)}
+
+
+# --- Score d'alerte retenu (notebook 11) ---------------------------------------
+
+def reference_lissee(tab, colonne, communes, annees=None, rayon_km=10):
+    """« Grosse pluie habituelle » d'une commune : moyenne de ses maxima annuels,
+    puis moyenne avec les communes à moins de rayon_km (12 ans de données, c'est peu :
+    lisser avec les voisines réduit le hasard). annees : années utilisées pour la calculer."""
+    import pandas as pd
+    sys.path.append(str(RACINE / "modeles"))
+    from prealerte_communes import distance_km
+    t = tab if annees is None else tab[tab["jour"].dt.year.isin(annees)]
+    maxima = t.groupby(["code_insee", t["jour"].dt.year])[colonne].max()
+    ref = maxima.groupby("code_insee").mean().reindex(communes["code_insee"])
+    lat, lon = communes["latitude"].values, communes["longitude"].values
+    proches = (distance_km(lat[:, None], lon[:, None], lat[None, :], lon[None, :]) <= rayon_km).astype(float)
+    lisse = pd.Series(proches @ ref.fillna(ref.mean()).values / proches.sum(axis=1), index=communes["code_insee"].values)
+    return tab["code_insee"].map(lisse)
+
+
+def score_alerte(tab, communes, annees_reference=None):
+    """Score retenu : le plus fort entre
+    - la pluie locale (moyenne des rapports sur 3 h et sur 24 h : orage court OU pluie longue),
+    - la pluie moyenne sur le bassin en amont sur 24 h (crue qui vient d'en haut),
+    chaque cumul étant divisé par la grosse pluie habituelle de l'endroit."""
+    r = {c: tab[c] / np.maximum(reference_lissee(tab, c, communes, annees_reference), 1.0)
+         for c in ["locale_3h", "locale_24h", "bassin_24h"]}
+    return np.maximum((r["locale_3h"] + r["locale_24h"]) / 2, r["bassin_24h"])
+
+
+def rappel_periode_officielle(t, colonne, debuts, budget_par_commune_an=1.0, max_jours=7):
+    """Comme recall_a_budget, mais une inondation est vue si l'alerte tombe entre la veille du début
+    et le lendemain de la FIN indiquée par l'arrêté (au plus max_jours après le début)."""
+    import pandas as pd
+    nb_alertes = int(budget_par_commune_an * t["code_insee"].nunique() * t["jour"].nunique() / 365.25)
+    plus_forts = t[colonne].nlargest(nb_alertes).index
+    en_alerte = set(zip(t.loc[plus_forts, "code_insee"], t.loc[plus_forts, "jour"]))
+    vues = []
+    for c, j, f in zip(debuts["code_insee"], debuts["jour"], debuts["fin"]):
+        fin = min(f, j + pd.Timedelta(days=max_jours - 1))
+        jours = pd.date_range(j - pd.Timedelta(days=1), fin + pd.Timedelta(days=1))
+        vues.append(any((c, d) in en_alerte for d in jours))
+    return round(float(np.mean(vues)), 3)
