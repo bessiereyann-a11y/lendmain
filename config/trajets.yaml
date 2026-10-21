@@ -1,0 +1,27 @@
+# Trajets habituels du foyer pour « Mon trajet » (modeles/mon_trajet.py).
+# Chaque trajet : un nom, une adresse de départ, une adresse d'arrivée,
+# et le moyen de déplacement : car (voiture) ou pedestrian (à pied).
+# Les adresses sont cherchées avec le géocodage de l'IGN : le libellé trouvé
+# est affiché, vérifier que c'est le bon endroit.
+# Exemples fictifs (lieux publics) dans l'Aude et l'Hérault, à remplacer.
+trajets:
+  - nom: École (Cuxac-d'Aude -> Coursan)
+    depart: Avenue de Coursan, 11590 Cuxac-d'Aude
+    arrivee: Rue Gustave Eiffel, 11110 Coursan
+    profil: car
+  - nom: Travail (Cuxac-d'Aude -> Narbonne)
+    depart: Avenue de Coursan, 11590 Cuxac-d'Aude
+    arrivee: Boulevard Frédéric Mistral, 11100 Narbonne
+    profil: car
+  - nom: Travail (Lattes -> Montpellier)
+    depart: Avenue de Montpellier, 34970 Lattes
+    arrivee: Place de la Comédie, 34000 Montpellier
+    profil: car
+  - nom: École à pied (Lattes)
+    depart: Avenue de Montpellier, 34970 Lattes
+    arrivee: Rue du Lez, 34970 Lattes
+    profil: pedestrian
+  - nom: Collège (Mourèze -> Clermont-l'Hérault)
+    depart: Mourèze 34800
+    arrivee: Avenue du Président Wilson, 34800 Clermont-l'Hérault
+    profil: car
