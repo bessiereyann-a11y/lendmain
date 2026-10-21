@@ -15,6 +15,7 @@ Avant de relancer charger_duckdb.py ou predire_j3.py, fermer l'application
 la base pendant qu'un autre la lit.
 """
 
+import sys
 from pathlib import Path
 
 import duckdb
@@ -54,8 +55,17 @@ if not BASE.exists():
              "puis modeles/predire_j3.py.")
     st.stop()
 
-onglet_direct, onglet_communes, onglet_stations, onglet_courbes, onglet_modele = st.tabs(
-    ["⚡ En direct", "🏘️ Communes", "📍 Stations (dernière collecte)", "📈 Débits et pluie", "🔮 Modèle J+3"])
+onglet_alertes, onglet_direct, onglet_communes, onglet_stations, onglet_courbes, onglet_modele = st.tabs(
+    ["🚨 Alertes officielles", "⚡ En direct", "🏘️ Communes", "📍 Stations (dernière collecte)",
+     "📈 Débits et pluie", "🔮 Modèle J+3"])
+
+
+# ---------- Alertes officielles (Météo-France, Vigicrues, lien APIC) ----------
+# Tout le code est dans app/alertes_officielles.py, pour garder ce fichier lisible
+with onglet_alertes:
+    sys.path.append(str(RACINE / "app"))
+    import alertes_officielles
+    alertes_officielles.afficher()
 
 
 # ---------- 0. En direct ----------
