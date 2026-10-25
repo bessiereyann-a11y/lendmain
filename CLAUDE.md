@@ -102,6 +102,15 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   rapport bassin 24 h), référence = moyenne des maxima annuels lissée sur 10 km. Vérifié sur 2021-2026 jamais vues (référence
   calculée sur 2015-2020) : 90,8 % des inondations vues pendant la période officielle de l'arrêté (début-1 à fin+1, max 7 j),
   mais 60 % avec ±1 jour autour du début (décembre 2025). Sol mouillé, voisins, population, historique, saison, gradient boosting : aucun gain.
+- Onglet « Alertes officielles » (21 octobre, app/alertes_officielles.py, premier onglet du tableau de bord) : vigilance
+  Météo-France, Vigicrues, lien APIC, traduits en gestes pour la famille. Au 25/10 l'API Vigilance répond 403 : la clé du
+  .env n'est pas abonnée à cette API (à faire par Yann sur le portail des API Météo-France) ; la page l'affiche proprement.
+- Page « Mon trajet » (21 octobre, application séparée : .venv/bin/streamlit run app/mon_trajet.py --server.port 8503) :
+  gués et routes inondables OpenStreetMap (collecte/osm_gues.py), zones inondables traversées, conseils (reco/conseils_trajet.csv),
+  plan de repli, export GPX ; trajets du foyer dans config/trajets.yaml, calcul dans modeles/mon_trajet.py. Au 25/10 le calcul
+  d'itinéraire IGN (data.geopf.fr/navigation/itineraire) répond 404 même sur l'exemple officiel, et la ressource bdtopo-osrm
+  n'est plus listée dans getcapabilities (restent bdtopo-pgr, bdtopo-valhalla) : réessayer, sinon changer de ressource.
+- Branches gksidj (notebooks 05-11), 3lm6zd (Alertes officielles) et p7c3fm (Mon trajet) fusionnées dans main le 25/10.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
 ## Prochaine étape
