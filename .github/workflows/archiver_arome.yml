@@ -45,7 +45,8 @@ jobs:
           python-version: "3.12"
 
       - name: Installer les bibliothèques
-        run: pip install pandas numpy requests pyyaml
+        # Mêmes versions que requirements.txt (à mettre à jour ensemble)
+        run: pip install pandas==3.1.0 numpy==2.5.4 requests==2.34.2 pyyaml==6.0.3
 
       - name: Archiver la prévision du jour
         env:
