@@ -1,0 +1,69 @@
+# Archivage quotidien AROME sur les serveurs de GitHub (alternative au Mac).
+#
+# DÉSACTIVÉ PAR DÉFAUT : la ligne « schedule » est en commentaire. Tant qu'elle
+# l'est, le workflow ne se lance qu'à la main (onglet Actions > Archiver AROME >
+# Run workflow).
+#
+# Ce que Yann doit configurer avant de l'activer :
+#   1. La clé Météo-France en SECRET du dépôt (jamais dans un fichier) :
+#      GitHub > dépôt > Settings > Secrets and variables > Actions >
+#      New repository secret, nom METEOFRANCE_API_KEY, valeur = la clé du .env.
+#      Le collecteur la lit dans les variables d'environnement (commun.lire_cle_api).
+#   2. Les pluviomètres : data/ n'existe pas sur GitHub. Créer une fois sur le Mac
+#      un petit fichier versionné config/points_arome.csv, par exemple :
+#        .venv/bin/python -c "import sys; sys.path.insert(0,'collecte'); \
+#        from open_meteo import lire_points; lire_points().to_csv('config/points_arome.csv', index=False)"
+#      puis le committer (ce sont des coordonnées publiques de postes Météo-France).
+#   3. Tester avec « Run workflow », vérifier l'artefact produit.
+#   4. Activer : enlever le « # » devant les deux lignes schedule/cron ci-dessous.
+#
+# Où vont les fichiers ? Le serveur GitHub est effacé après chaque lancement :
+# les fichiers sont gardés comme « artefact » (onglet Actions > un lancement >
+# Artifacts), pendant 90 jours au maximum. Il faut donc les télécharger
+# régulièrement dans data/brut/meteofrance_arome/ sur le Mac (par exemple avec
+# « gh run download »). Limites honnêtes : un dépôt privé a 2 000 minutes
+# gratuites par mois (ce workflow en consomme environ 3 par jour, soit ~90/mois),
+# et GitHub peut retarder les tâches planifiées de quelques dizaines de minutes,
+# voire les suspendre après 60 jours sans activité sur le dépôt.
+
+name: Archiver AROME
+
+on:
+  workflow_dispatch:        # lancement à la main
+  # schedule:
+  #   - cron: "0 7 * * *"   # chaque jour à 7 h UTC (9 h à Paris l'été, 8 h l'hiver)
+
+jobs:
+  archiver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les bibliothèques
+        run: pip install pandas numpy requests pyyaml
+
+      - name: Archiver la prévision du jour
+        env:
+          METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
+          OPTIONS: ""        # pas de rattrapage : le disque est vide à chaque lancement
+          PAUSE_S: "120"     # 2 puis 4 minutes entre les tentatives
+        run: bash collecte/archiver_arome.sh
+
+      - name: Afficher le journal (même en cas d'échec)
+        if: always()
+        run: cat data/journal/*.log || true
+
+      - name: Garder les fichiers (artefact téléchargeable)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arome-${{ github.run_id }}
+          path: |
+            data/brut/meteofrance_arome/
+            data/journal/
+          retention-days: 90

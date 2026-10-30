@@ -24,3 +24,6 @@ __pycache__/
 # Réglages des éditeurs de code (PyCharm, VS Code)
 .idea/
 .vscode/
+
+# Journaux des tâches planifiées (archivage AROME)
+data/journal/*
