@@ -1,6 +1,6 @@
 """Tests de commun.requete_avec_reprise avec un faux serveur local.
 
-Lancement : python -m unittest tests/test_reprise_reseau.py
+Lancement : pytest tests/test_reprise_reseau.py (ou python -m unittest)
 Aucun accès à Internet : le serveur tourne sur la machine (127.0.0.1).
 """
 

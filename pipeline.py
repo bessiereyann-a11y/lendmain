@@ -3,7 +3,8 @@
 Ordre (voir CLAUDE.md) :
   1. collecte   : collecte/hubeau_hydrometrie.py, meteo.py, open_meteo.py, georisques.py -> data/brut
   2. nettoyage  : nettoyage/nettoyer.py        -> data/propre
-  3. chargement : nettoyage/charger_duckdb.py  -> data/lendmain.duckdb
+  3. chargement : nettoyage/charger_duckdb.py  -> data/lendmain.duckdb,
+                 puis nettoyage/charger_series.py (séries radar et atmosphère)
   4. prediction : modeles/predire_j3.py        -> probabilités J+3
   5. export     : nettoyage/exporter_dashboard.py -> data/propre/dashboard
 
@@ -41,7 +42,8 @@ ETAPES = {
         ],
     },
     "nettoyage": {"reseau": False, "scripts": ["nettoyage/nettoyer.py"]},
-    "chargement": {"reseau": False, "scripts": ["nettoyage/charger_duckdb.py"]},
+    "chargement": {"reseau": False, "scripts": ["nettoyage/charger_duckdb.py",
+                                                     "nettoyage/charger_series.py"]},
     "prediction": {"reseau": False, "scripts": ["modeles/predire_j3.py"]},
     "export": {"reseau": False, "scripts": ["nettoyage/exporter_dashboard.py"]},
 }

@@ -15,9 +15,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Installer les dépendances
-        # scipy et pillow sont importés par modeles/bassins.py et collecte/comephore.py
-        run: |
-          pip install -r requirements.txt
-          pip install pytest scipy pillow
+        # requirements-dev.txt inclut requirements.txt (dont scipy et pillow) et pytest
+        run: pip install -r requirements-dev.txt
       - name: Lancer les tests
         run: pytest -v

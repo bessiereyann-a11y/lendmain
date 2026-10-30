@@ -54,9 +54,15 @@ import time
 
 import numpy as np
 import pandas as pd
-import requests
-
-from commun import DOSSIER_BRUT, RACINE, enregistrer, lire_cle_api, maintenant_utc, verifier_format_mesures
+from commun import (
+    DOSSIER_BRUT,
+    RACINE,
+    enregistrer,
+    lire_cle_api,
+    maintenant_utc,
+    requete_avec_reprise,
+    verifier_format_mesures,
+)
 
 URL_WCS = ("https://public-api.meteofrance.fr/public/arome/1.0/wcs/"
            "MF-NWP-HIGHRES-AROME-001-FRANCE-WCS")  # grille à 0,01° (environ 1 km)
@@ -72,24 +78,20 @@ PAUSE_S = 1.3     # 50 requêtes par minute au maximum -> une toutes les 1,2 s
 def appeler(operation, params, essais=4):
     """Appelle le service WCS de Météo-France avec la clé (en-tête « apikey »).
 
-    En cas de trop nombreuses requêtes (code 429) ou de coupure réseau, on
-    attend et on réessaie. La clé n'est jamais affichée.
+    Les nouvelles tentatives (429, 5xx, coupure réseau) sont gérées par
+    commun.requete_avec_reprise, avec une attente de 10 s puis 20 s, 40 s
+    (le quota se libère au bout d'une minute). La clé n'est jamais affichée.
     """
     entetes = {"apikey": lire_cle_api("METEOFRANCE_API_KEY")}
     params = {"service": "WCS", "version": "2.0.1", **params}
-    for essai in range(1, essais + 1):
-        try:
-            reponse = requests.get(f"{URL_WCS}/{operation}", params=params, headers=entetes, timeout=60)
-            if reponse.status_code == 200:
-                return reponse
-            if reponse.status_code in (401, 403):
-                raise RuntimeError("Clé Météo-France refusée (expirée, ou API AROME non souscrite "
-                                   "sur portail-api.meteofrance.fr)")
-            print(f"  Réponse {reponse.status_code}, essai {essai}/{essais}")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur.__class__.__name__}), essai {essai}/{essais}")
-        time.sleep(10 * essai)  # le quota se libère au bout d'une minute
-    raise RuntimeError(f"Météo-France AROME ne répond pas ({operation})")
+    # 401/403 acceptés ici pour pouvoir afficher un message clair sur la clé
+    reponse = requete_avec_reprise(f"{URL_WCS}/{operation}", params=params, headers=entetes,
+                                   essais=essais, attente_s=10, timeout=60,
+                                   codes_ok=(200, 401, 403))
+    if reponse.status_code in (401, 403):
+        raise RuntimeError("Clé Météo-France refusée (expirée, ou API AROME non souscrite "
+                           "sur portail-api.meteofrance.fr)")
+    return reponse
 
 
 def calculs_disponibles(texte=None):

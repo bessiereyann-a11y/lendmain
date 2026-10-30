@@ -113,5 +113,26 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
 - Branches gksidj (notebooks 05-11), 3lm6zd (Alertes officielles) et p7c3fm (Mon trajet) fusionnées dans main le 25/10.
 - Outils : SQL dans DBeaver (connexion DuckDB en mémoire + read_csv_auto) ou commande duckdb (-ui).
 
+## Fiabilisation (30 octobre)
+Neuf chantiers fusionnés dans la branche chantier/integration (non poussée) :
+- 2. Versions figées dans requirements.txt (dont scipy et pillow) ; requirements-dev.txt = requirements.txt + pytest + ruff.
+- 3. Tests pytest dans tests/ (sans Internet ni data/) et intégration continue .github/workflows/tests.yml
+  (installe requirements-dev.txt). Lancement : .venv/bin/pytest
+- 4. Archivage AROME fiabilisé : collecte/archiver_arome.sh (3 tentatives, vérification du fichier du jour, journal dans
+  data/journal/, option --rattrapage des calculs manqués) ; workflow GitHub Actions archiver_arome.yml prêt mais
+  désactivé (secret METEOFRANCE_API_KEY à créer, cron à décommenter).
+- 5. Clés primaires sur mesures, evenements, zonages (sql/schema.sql) et charger_duckdb.py --incremental (garde la base,
+  ajoute seulement le nouveau) ; contrôles ajoutés dans sql/controles.sql.
+- 6. Reprise réseau commune : commun.requete_avec_reprise (attente croissante, Retry-After sur 429, arrêt immédiat sur
+  404/401/403, journal data/brut/journal_reseau.log), utilisée par tous les collecteurs, y compris meteofrance_arome.py.
+- 7. pipeline.py : collecte -> nettoyage -> chargement (charger_duckdb.py puis charger_series.py) -> prédiction -> export.
+  Options --sans-reseau et --a-sec (affiche le plan sans rien lancer).
+- 8. Séries radar Coméphore et atmosphère dans DuckDB : nettoyage/charger_series.py, sql/schema_series.sql.
+- 9. Méthode du score d'exposition à l'adresse écrite avant le code (seuils de validation/abandon figés) :
+  docs/methode_score_exposition_adresse.md.
+- 10. Bandeau « Fraîcheur des données » dans le tableau de bord (app/fraicheur.py) : à jour / en retard / en panne par source.
+- Mis de côté pour l'instant, sur décision de Yann : la carte d'itinéraire et l'export GPX de « Mon trajet »
+  (le calcul d'itinéraire IGN ne répond plus, voir plus haut).
+
 ## Prochaine étape
 Dashboard BI (outil de la formation DataBird) à partir de data/propre/dashboard ; recommandations « pro » ; modèle J+3 sur l'Hérault ; alerte maison : mesurer l'avance en heures de l'alerte radar (notebook 10), puis radar en direct + AROME-PI. Restent à collecter : DRIAS, DVF.
