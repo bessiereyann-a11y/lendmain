@@ -36,7 +36,11 @@ CREATE TABLE IF NOT EXISTS evenements (
   date_fin DATE,
   date_publication DATE, -- ex. parution au Journal officiel
   description TEXT,      -- libellé d'origine
-  date_collecte TIMESTAMP
+  date_collecte TIMESTAMP,
+  -- Clé « métier » : un arrêté (identifiant) pour une commune et un péril.
+  -- UNIQUE plutôt que PRIMARY KEY car l'identifiant pourrait manquer (NULL autorisé).
+  -- Elle empêche les doublons et permet le chargement --incremental.
+  UNIQUE (source, identifiant, code_insee, code_risque)
 );
 -- Stations hydrométriques (Hub'Eau) et postes météo : là où sont prises les mesures
 CREATE TABLE IF NOT EXISTS points_mesure (
@@ -62,7 +66,10 @@ CREATE TABLE IF NOT EXISTS mesures (
   valeur DOUBLE,
   unite TEXT,
   date_mesure TIMESTAMP,
-  date_collecte TIMESTAMP
+  date_collecte TIMESTAMP,
+  -- Une seule valeur par point, indicateur et instant (date_collecte n'en fait pas
+  -- partie : recollecter la même heure ne doit pas créer de doublon)
+  PRIMARY KEY (source, code_point, indicateur, date_mesure)
 );
 -- Documents qui décrivent le risque d'une commune (AZI, TRI, PPR)
 CREATE TABLE IF NOT EXISTS zonages (
@@ -73,7 +80,9 @@ CREATE TABLE IF NOT EXISTS zonages (
   libelle TEXT,
   detail TEXT,          -- risques concernés ou zones réglementaires
   date_reference DATE,
-  concerne_inondation BOOLEAN
+  concerne_inondation BOOLEAN,
+  -- Un document (identifiant) d'un type donné pour une commune
+  UNIQUE (code_insee, source, type_document, identifiant)
 );
 CREATE TABLE IF NOT EXISTS projections (
   code_insee TEXT,

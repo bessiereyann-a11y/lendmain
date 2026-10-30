@@ -38,3 +38,14 @@ SELECT
   (SELECT count(*) FROM mesures m ANTI JOIN points_mesure p
      ON p.source = m.source AND p.code_point = m.code_point) AS mesures_sans_point,
   (SELECT count(*) FROM mesures m ANTI JOIN communes c ON c.code_insee = m.code_insee) AS mesures_sans_commune;
+
+-- 7. Doublons sur les clés de mesures, evenements et zonages (on attend 0, 0, 0)
+-- Les clés du schéma les empêchent déjà, mais ce contrôle reste utile dans DBeaver
+-- sur un CSV (remplacer le nom de table par read_csv_auto('...')).
+SELECT
+  (SELECT count(*) FROM (SELECT 1 FROM mesures
+     GROUP BY source, code_point, indicateur, date_mesure HAVING count(*) > 1)) AS doublons_mesures,
+  (SELECT count(*) FROM (SELECT 1 FROM evenements
+     GROUP BY source, identifiant, code_insee, code_risque HAVING count(*) > 1)) AS doublons_evenements,
+  (SELECT count(*) FROM (SELECT 1 FROM zonages
+     GROUP BY code_insee, source, type_document, identifiant HAVING count(*) > 1)) AS doublons_zonages;
