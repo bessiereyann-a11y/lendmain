@@ -56,10 +56,15 @@ def test_duckdb():
     with tempfile.TemporaryDirectory() as dossier:
         base = Path(dossier) / "test.duckdb"
         with duckdb.connect(str(base)) as con:
-            con.execute("CREATE TABLE mesures (source TEXT, date_mesure TIMESTAMP)")
-            con.execute("INSERT INTO mesures VALUES ('hubeau', '2026-10-30 10:30'), ('hubeau', '2026-10-29 10:00')")
+            con.execute("CREATE TABLE mesures (source TEXT, date_mesure TIMESTAMP, date_collecte TIMESTAMP)")
+            con.execute("""INSERT INTO mesures VALUES
+                ('hubeau', '2026-10-30 10:30', '2026-10-30 11:00'),
+                ('hubeau', '2026-10-29 10:00', '2026-10-30 11:00'),
+                -- prévision : l'heure prévue est dans le futur, la collecte date d'hier
+                ('open_meteo', '2026-11-02 00:00', '2026-10-29 06:00')""")
         dates = f.dates_duckdb(base)
         assert dates["hubeau"] == datetime(2026, 10, 30, 10, 30, tzinfo=timezone.utc)
+        assert dates["open_meteo"] == datetime(2026, 10, 29, 6, 0, tzinfo=timezone.utc)
 
 
 if __name__ == "__main__":

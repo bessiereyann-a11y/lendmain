@@ -86,15 +86,26 @@ def en_utc(date):
 
 # ---------- 2. Lecture des dates (DuckDB, fichiers, journal des échecs) ----------
 
+# Sources de prévision : leur date_mesure est dans le futur (jusqu'à J+3), elle
+# paraîtrait toujours « à jour ». On juge donc leur fraîcheur sur date_collecte.
+SOURCES_PREVISION = {"open_meteo", "meteofrance_arome"}
+
+
 def dates_duckdb(base=BASE):
-    """Dernière date_mesure par source dans la table mesures ({} si la base est absente)."""
+    """Dernière donnée par source dans la table mesures ({} si la base est absente).
+
+    date_mesure pour les observations, date_collecte pour les prévisions.
+    """
     if not Path(base).exists():
         return {}
     try:
         import duckdb
         with duckdb.connect(str(base), read_only=True) as con:
-            lignes = con.execute("SELECT source, max(date_mesure) FROM mesures GROUP BY source").fetchall()
-        return {source: en_utc(date) for source, date in lignes if date is not None}
+            lignes = con.execute("""SELECT source, max(date_mesure), max(date_collecte)
+                                    FROM mesures GROUP BY source""").fetchall()
+        dates = {source: (collecte if source in SOURCES_PREVISION else mesure)
+                 for source, mesure, collecte in lignes}
+        return {source: en_utc(date) for source, date in dates.items() if date is not None}
     except Exception:
         # Base verrouillée ou table absente : on se rabat sur les fichiers
         return {}
