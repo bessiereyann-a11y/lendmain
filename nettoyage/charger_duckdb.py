@@ -42,6 +42,7 @@ LIBELLES_RISQUES = {
     "canicule": "Canicule",
     "feux_de_foret": "Feux de forêt",
     "tempete": "Tempête",
+    "vent": "Vent violent / tornade",
     "neige": "Poids de la neige",
     "mouvement_de_terrain": "Mouvement de terrain",
     "seisme": "Séisme",

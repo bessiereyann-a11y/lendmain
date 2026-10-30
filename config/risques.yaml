@@ -12,3 +12,6 @@ risques:
   submersion_marine:
     actif: false          # arrêtés CatNat et TRI/PPRL déjà collectés par georisques.py
     sources: [georisques]
+  vent:
+    actif: false          # seulement des fiches de gestes (reco/actions_vent.csv), pas de collecteur
+    sources: []

@@ -32,3 +32,29 @@ def test_conseils_trajet():
     assert df["conseil"].notna().all()
     # chaque type de point cité doit exister dans mon_trajet.NIVEAUX (ou « tous »)
     assert set(df["type_point"]) <= set(mon_trajet.NIVEAUX) | {"tous"}
+
+
+def test_actions_vent():
+    df = pd.read_csv(RECO / "actions_vent.csv")
+    ino = pd.read_csv(RECO / "actions_inondation.csv")
+    assert list(df.columns) == COLONNES_ACTIONS
+    assert 5 <= len(df) <= 10
+    assert df["id"].is_unique and not set(df["id"]) & set(ino["id"])
+    assert (df["code_risque"] == "vent").all()
+    assert df[["titre", "action", "source_url"]].notna().all().all()
+    # sources officielles uniquement, aucune offre partenaire
+    assert df["source_url"].str.match(r"https://www\.(georisques\.gouv|gouvernement|service-public|meteofrance)\.").all()
+    assert (df["offre_partenaire"] == "non").all()
+    # mêmes vocabulaires que le catalogue inondation
+    for col in ["moment", "public", "priorite_libelle"]:
+        assert set(df[col]) <= set(ino[col])
+    assert set(df["niveau_evacuation"].dropna()) <= set(ino["niveau_evacuation"].dropna())
+    paires = set(zip(ino["priorite"], ino["priorite_libelle"]))
+    assert set(zip(df["priorite"], df["priorite_libelle"])) <= paires
+
+
+def test_risque_vent_declare():
+    import yaml
+    with open(RECO.parent / "config" / "risques.yaml", encoding="utf-8") as f:
+        risques = yaml.safe_load(f)["risques"]
+    assert risques["vent"]["actif"] is False
