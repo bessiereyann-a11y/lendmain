@@ -1,10 +1,25 @@
-pandas
-requests
-duckdb
-pyyaml
-jupyter
-scikit-learn
-matplotlib
-seaborn
-plotly
-streamlit
+# Dépendances de Lendmain, versions figées (testées avec Python 3.14).
+# Installation : .venv/bin/pip install -r requirements.txt
+
+# Données et calcul
+pandas==3.1.0
+numpy==2.5.4
+scipy==1.18.1          # modeles/bassins.py (matrices creuses, filtre maximum)
+duckdb==2.0.0
+pyyaml==6.0.3          # lecture des fichiers config/*.yaml
+pillow==13.0.0         # collecte/comephore.py (lecture des images radar)
+
+# Collecte
+requests==2.34.2
+
+# Modèles
+scikit-learn==1.9.1
+
+# Graphiques et tableau de bord
+matplotlib==3.11.2
+seaborn==0.13.2
+plotly==7.1.0
+streamlit==1.66.1
+
+# Notebooks
+jupyter==1.1.1
