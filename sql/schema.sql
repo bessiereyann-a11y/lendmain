@@ -37,10 +37,13 @@ CREATE TABLE IF NOT EXISTS evenements (
   date_publication DATE, -- ex. parution au Journal officiel
   description TEXT,      -- libellé d'origine
   date_collecte TIMESTAMP,
-  -- Clé « métier » : un arrêté (identifiant) pour une commune et un péril.
+  -- Clé « métier » : un arrêté (identifiant) pour une commune, un péril (description)
+  -- et une période. Même clé que nettoyage/nettoyer.py (CLES["catnat"]) : un arrêté
+  -- peut couvrir plusieurs périls rangés sous le même code_risque (ex. « Inondations
+  -- et coulées de boue » et « Inondations par remontées de nappe ») ou plusieurs
+  -- périodes ; sans description et dates dans la clé, INSERT OR IGNORE les jetterait.
   -- UNIQUE plutôt que PRIMARY KEY car l'identifiant pourrait manquer (NULL autorisé).
-  -- Elle empêche les doublons et permet le chargement --incremental.
-  UNIQUE (source, identifiant, code_insee, code_risque)
+  UNIQUE (source, identifiant, code_insee, code_risque, description, date_debut, date_fin)
 );
 -- Stations hydrométriques (Hub'Eau) et postes météo : là où sont prises les mesures
 CREATE TABLE IF NOT EXISTS points_mesure (
