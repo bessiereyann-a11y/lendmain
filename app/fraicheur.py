@@ -10,8 +10,9 @@ L'état dépend de l'âge de cette donnée, avec deux seuils simples par source 
 - âge < seuil « panne »   -> en retard
 - sinon (ou aucune date)  -> en panne
 
-Les échecs d'API sont notés dans data/brut/echecs_api.csv par noter_echec()
-(une ligne par échec : date UTC, source, message). Le bandeau affiche le dernier.
+Les échecs d'API sont notés dans data/brut/echecs_api.csv par commun.noter_echec()
+(une ligne par échec : date UTC, source, message), aussi bien par les collecteurs
+(requete_avec_reprise -> journaliser_echec) que par l'onglet Alertes officielles. Le bandeau affiche le dernier.
 
 Tout est testable sans Streamlit : la fonction etat() reçoit la date « maintenant »
 en paramètre, on peut donc lui donner des dates factices.
@@ -19,13 +20,17 @@ en paramètre, on peut donc lui donner des dates factices.
 
 import csv
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
+sys.path.append(str(RACINE / "collecte"))
+import commun  # noqa: E402  (journal des échecs d'API partagé avec les collecteurs)
+
 DOSSIER_BRUT = RACINE / "data" / "brut"
 BASE = RACINE / "data" / "lendmain.duckdb"
-JOURNAL_ECHECS = DOSSIER_BRUT / "echecs_api.csv"
+JOURNAL_ECHECS = commun.JOURNAL_ECHECS  # data/brut/echecs_api.csv
 
 # Seuils (en heures) : au-delà de « retard » la source est en retard,
 # au-delà de « panne » elle est considérée en panne.
@@ -108,32 +113,35 @@ def date_fichiers(source, dossier_brut=DOSSIER_BRUT):
 def noter_echec(source, message, journal=JOURNAL_ECHECS, maintenant=None):
     """Ajoute une ligne au journal des échecs d'API. Ne plante jamais l'appelant.
 
+    Un seul journal pour tout le projet : l'écriture est faite par
+    collecte/commun.noter_echec, que les collecteurs utilisent aussi
+    (via journaliser_echec, appelé par requete_avec_reprise).
     Attention : ne jamais passer la clé API dans le message.
     """
-    try:
-        maintenant = maintenant or datetime.now(timezone.utc)
-        journal = Path(journal)
-        journal.parent.mkdir(parents=True, exist_ok=True)
-        nouveau = not journal.exists()
-        with open(journal, "a", newline="", encoding="utf-8") as f:
-            ecrivain = csv.writer(f)
-            if nouveau:
-                ecrivain.writerow(["date_utc", "source", "message"])
-            ecrivain.writerow([maintenant.isoformat(timespec="seconds"), source, str(message)[:200]])
-    except OSError:
-        pass
+    commun.noter_echec(source, message, journal=journal, maintenant=maintenant)
 
 
 def derniers_echecs(journal=JOURNAL_ECHECS):
-    """Dernier échec connu par source : {source: (date, message)}."""
+    """Dernier échec connu par source : {source: (date, message)}.
+
+    Une ligne abîmée (écriture interrompue...) est ignorée : le bandeau ne doit
+    jamais faire planter le tableau de bord.
+    """
     journal = Path(journal)
     if not journal.exists():
         return {}
     echecs = {}
-    with open(journal, encoding="utf-8") as f:
-        for ligne in csv.DictReader(f):
-            # Le fichier est écrit dans l'ordre : la dernière ligne lue est la plus récente
-            echecs[ligne["source"]] = (datetime.fromisoformat(ligne["date_utc"]), ligne["message"])
+    try:
+        with open(journal, encoding="utf-8", errors="replace") as f:
+            for ligne in csv.DictReader(f):
+                try:
+                    date = en_utc(datetime.fromisoformat(ligne["date_utc"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                # Le fichier est écrit dans l'ordre : la dernière ligne lue est la plus récente
+                echecs[ligne.get("source")] = (date, ligne.get("message") or "")
+    except OSError:
+        return {}
     return echecs
 
 

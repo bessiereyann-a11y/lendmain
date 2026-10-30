@@ -49,6 +49,8 @@ class TestReprise(unittest.TestCase):
         self.dossier = tempfile.TemporaryDirectory()
         self.journal = Path(self.dossier.name) / "journal.log"
         mock.patch.object(commun, "JOURNAL_RESEAU", self.journal).start()
+        self.echecs = Path(self.dossier.name) / "echecs_api.csv"
+        mock.patch.object(commun, "JOURNAL_ECHECS", self.echecs).start()
         self.sleep = mock.patch("time.sleep").start()
         self.addCleanup(mock.patch.stopall)
         self.addCleanup(self.dossier.cleanup)
@@ -62,6 +64,14 @@ class TestReprise(unittest.TestCase):
         self.assertEqual(r.json(), {"ok": True})
         self.assertEqual(self.attentes(), [])
         self.assertFalse(self.journal.exists())
+
+    def test_echec_visible_dans_le_journal_du_bandeau(self):
+        # L'échec réseau doit aussi arriver dans echecs_api.csv, lu par app/fraicheur.py
+        SCENARIO[:] = [(503, {}), (200, {})]
+        commun.requete_avec_reprise(self.url)
+        texte = self.echecs.read_text(encoding="utf-8")
+        self.assertIn("date_utc,source,message", texte)
+        self.assertIn("Réponse 503", texte)
 
     def test_5xx_puis_succes_attente_croissante(self):
         SCENARIO[:] = [(503, {}), (500, {}), (200, {})]

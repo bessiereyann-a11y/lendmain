@@ -138,12 +138,52 @@ def recuperer_communes(departements):
 #   408 = délai dépassé, 429 = trop de requêtes, 5xx = erreur du serveur
 CODES_A_REESSAYER = {408, 429, 500, 502, 503, 504}
 JOURNAL_RESEAU = DOSSIER_BRUT / "journal_reseau.log"
+# Journal commun des échecs d'API, lu par le bandeau « Fraîcheur des données »
+# (app/fraicheur.py) : une ligne CSV par échec (date UTC, source, message).
+JOURNAL_ECHECS = DOSSIER_BRUT / "echecs_api.csv"
+
+# Script lancé -> code de source utilisé par app/fraicheur.py (SOURCES)
+SOURCE_DU_SCRIPT = {
+    "hubeau_hydrometrie": "hubeau",
+    "meteo": "meteo",
+    "open_meteo": "open_meteo",
+    "meteofrance_arome": "meteofrance_arome",
+    "georisques": "georisques",
+}
 
 
-def journaliser_echec(message):
-    """Ajoute une ligne horodatée au journal des échecs réseau (data/brut/journal_reseau.log).
+def source_courante():
+    """Code de la source d'après le script lancé (ex. collecte/meteo.py -> « meteo »)."""
+    import sys
+    nom = Path(sys.argv[0]).stem if sys.argv and sys.argv[0] else "inconnue"
+    return SOURCE_DU_SCRIPT.get(nom, nom)
 
-    Le journal permet de voir après coup quelles sources ont posé problème.
+
+def noter_echec(source, message, journal=None, maintenant=None):
+    """Ajoute une ligne au journal des échecs d'API (data/brut/echecs_api.csv).
+
+    Ne plante jamais l'appelant. Attention : ne jamais passer la clé API dans le message.
+    """
+    import csv
+    try:
+        maintenant = maintenant or maintenant_utc()
+        journal = Path(journal or JOURNAL_ECHECS)
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        nouveau = not journal.exists()
+        with open(journal, "a", newline="", encoding="utf-8") as f:
+            ecrivain = csv.writer(f)
+            if nouveau:
+                ecrivain.writerow(["date_utc", "source", "message"])
+            ecrivain.writerow([maintenant.isoformat(timespec="seconds"), source, str(message)[:200]])
+    except OSError:
+        pass
+
+
+def journaliser_echec(message, source=None):
+    """Note un échec réseau : écran, journal détaillé (data/brut/journal_reseau.log)
+    et journal des échecs d'API lu par le tableau de bord (data/brut/echecs_api.csv).
+
+    source : code de la source ; par défaut, déduit du script lancé.
     Si on ne peut pas écrire (dossier absent, disque plein...), on n'arrête
     pas la collecte pour autant : on se contente de l'affichage à l'écran.
     """
@@ -155,6 +195,7 @@ def journaliser_echec(message):
             f.write(ligne + "\n")
     except OSError:
         pass
+    noter_echec(source or source_courante(), message)
 
 
 def _attente_retry_after(reponse):
