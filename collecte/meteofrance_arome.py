@@ -29,6 +29,16 @@ Ce script :
 
 Lancement, depuis le dossier LendMain (environ 1 minute) :
     .venv/bin/python collecte/meteofrance_arome.py
+Rattrapage des calculs encore proposés par Météo-France et pas encore archivés
+(environ 1 minute par calcul) :
+    .venv/bin/python collecte/meteofrance_arome.py --rattrapage
+
+Rattrapage, ce qui est possible (honnêtement) : la documentation du portail
+Météo-France ne promet pas de durée de conservation des anciens calculs. En
+pratique, GetCapabilities liste seulement les calculs récents (de l'ordre de
+quelques jours, à vérifier sur le Mac avec --lister). Le rattrapage ne peut donc
+combler qu'un trou de quelques jours : au-delà, la prévision est perdue.
+Le script ne suppose rien : il prend exactement ce que GetCapabilities annonce.
 
 Bon à savoir :
 - les heures sont en temps universel (UTC) ; comme pour les pluviomètres, la
@@ -36,16 +46,17 @@ Bon à savoir :
 - le nom du fichier de mesures contient l'heure du calcul AROME utilisé.
 """
 
+import argparse
 import re
 import struct
+import sys
 import time
 
 import numpy as np
 import pandas as pd
 import requests
 
-from commun import enregistrer, lire_cle_api, maintenant_utc, verifier_format_mesures
-from open_meteo import lire_points  # mêmes pluviomètres que pour ARPEGE
+from commun import DOSSIER_BRUT, RACINE, enregistrer, lire_cle_api, maintenant_utc, verifier_format_mesures
 
 URL_WCS = ("https://public-api.meteofrance.fr/public/arome/1.0/wcs/"
            "MF-NWP-HIGHRES-AROME-001-FRANCE-WCS")  # grille à 0,01° (environ 1 km)
@@ -81,19 +92,33 @@ def appeler(operation, params, essais=4):
     raise RuntimeError(f"Météo-France AROME ne répond pas ({operation})")
 
 
-def dernier_calcul():
-    """Heure (UTC) du calcul AROME le plus récent qui va jusqu'à 51 heures.
+def calculs_disponibles(texte=None):
+    """Tous les « grands » calculs AROME (0, 6, 12, 18 h UTC) encore proposés, du plus ancien au plus récent.
 
     On lit la liste des couvertures (GetCapabilities, environ 2 Mo) et on garde
     celles de la pluie cumulée sur 1 heure (suffixe _PT1H).
+    texte : réponse déjà téléchargée (utile pour les tests avec un faux texte).
     """
-    texte = appeler("GetCapabilities", {"language": "fre"}).text
+    if texte is None:
+        texte = appeler("GetCapabilities", {"language": "fre"}).text
     motif = rf"{VARIABLE}___(\d{{4}}-\d\d-\d\dT\d\d)\.00\.00Z_PT1H<"
     calculs = sorted(pd.Timestamp(t, tz="UTC") for t in set(re.findall(motif, texte)))
-    grands = [c for c in calculs if c.hour in HEURES_DES_GRANDS_CALCULS]
+    return [c for c in calculs if c.hour in HEURES_DES_GRANDS_CALCULS]
+
+
+def dernier_calcul():
+    """Heure (UTC) du calcul AROME le plus récent qui va jusqu'à 51 heures."""
+    grands = calculs_disponibles()
     if not grands:
         raise RuntimeError("Aucun calcul AROME disponible pour la pluie")
     return grands[-1]
+
+
+def deja_archive(calcul):
+    """Vrai si un fichier non vide existe déjà pour ce calcul (pour ne pas le refaire)."""
+    dossier = DOSSIER_BRUT / SOURCE
+    motif = f"mesures_calcul{calcul:%Y%m%d%H}_*.csv.gz"
+    return any(f.stat().st_size > 0 for f in dossier.glob(motif))
 
 
 def lire_geotiff(contenu):
@@ -175,26 +200,89 @@ def mettre_au_format_commun(pluie, points, date_collecte):
     return verifier_format_mesures(mesures)
 
 
-def main():
+def charger_points():
+    """Pluviomètres à suivre.
+
+    Sur le Mac : depuis data/brut/meteo (comme open_meteo.py). Ailleurs (GitHub
+    Actions, où data/ n'existe pas) : depuis config/points_arome.csv, une petite
+    copie versionnée (colonnes code_point, nom, latitude, longitude, altitude_m,
+    code_insee) que Yann crée une fois, voir .github/workflows/archiver_arome.yml.
+    """
+    if list((DOSSIER_BRUT / "meteo").glob("postes_[0-9]*.csv")):
+        # Import ici seulement : open_meteo charge les modèles (duckdb), inutiles sur GitHub
+        from open_meteo import lire_points  # mêmes pluviomètres que pour ARPEGE
+        return lire_points()
+    secours = RACINE / "config" / "points_arome.csv"
+    if secours.exists():
+        return pd.read_csv(secours, dtype={"code_point": str, "code_insee": str})
+    raise RuntimeError("Aucun fichier de pluviomètres (data/brut/meteo ou config/points_arome.csv)")
+
+
+def archiver(points, calcul):
+    """Télécharge et enregistre un calcul AROME. Renvoie (pluie, mesures)."""
     date_collecte = maintenant_utc()
-    points = lire_points()
-    print(f"1/4 {len(points)} points (pluviomètres du modèle J+3)")
-
-    calcul = dernier_calcul()
-    print(f"2/4 Calcul AROME le plus récent : {calcul:%d/%m/%Y %H:%M} UTC")
-
     print(f"3/4 Téléchargement heure par heure ({ECHEANCE_MAX_H} requêtes, environ 1 minute)")
     pluie = pluie_horaire(points, calcul)
 
     print("4/4 Mise au format commun et enregistrement")
     mesures = mettre_au_format_commun(pluie, points, date_collecte)
-    points["type_point"] = "prevision_arome"
-    f_points = enregistrer(points, SOURCE, "points")
+    if mesures.empty or mesures["valeur"].isna().all():
+        raise RuntimeError(f"Calcul {calcul:%Y%m%d%H} : aucune valeur reçue, rien n'est enregistré")
     f_mesures = enregistrer(mesures, SOURCE, f"mesures_calcul{calcul:%Y%m%d%H}", compresser=True)
+    print(f"  Prévisions horaires : {len(mesures):,} -> {f_mesures.name}")
+    return pluie, mesures
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Archive la pluie prévue par AROME.")
+    parser.add_argument("--rattrapage", action="store_true",
+                        help="archive aussi les calculs passés encore proposés et pas encore archivés")
+    parser.add_argument("--lister", action="store_true",
+                        help="affiche seulement les calculs proposés (pour savoir jusqu'où remonte l'API)")
+    args = parser.parse_args()
+
+    calculs = calculs_disponibles()
+    if not calculs:
+        raise RuntimeError("Aucun calcul AROME disponible pour la pluie")
+    if args.lister:
+        print(f"{len(calculs)} calculs proposés, du {calculs[0]:%d/%m/%Y %H} h au {calculs[-1]:%d/%m/%Y %H} h UTC :")
+        for c in calculs:
+            print(f"  {c:%d/%m/%Y %H} h UTC" + ("  (déjà archivé)" if deja_archive(c) else ""))
+        return
+
+    points = charger_points()
+    print(f"1/4 {len(points)} points (pluviomètres du modèle J+3)")
+    points_a_enregistrer = points.copy()
+    points_a_enregistrer["type_point"] = "prevision_arome"
+    f_points = enregistrer(points_a_enregistrer, SOURCE, "points")
+
+    if args.rattrapage:
+        # Tous les calculs proposés, sauf ceux déjà archivés. Un calcul qui échoue
+        # n'empêche pas les autres ; on signale l'échec à la fin (code de sortie 1).
+        a_faire = [c for c in calculs if not deja_archive(c)]
+        print(f"2/4 Rattrapage : {len(a_faire)} calcul(s) à archiver sur {len(calculs)} proposés")
+        echecs = []
+        for c in a_faire:
+            print(f"--- Calcul du {c:%d/%m/%Y %H} h UTC")
+            try:
+                archiver(points, c)
+            except Exception as erreur:  # on continue avec le calcul suivant
+                print(f"  ÉCHEC : {erreur}")
+                echecs.append(c)
+        print(f"\nBilan : {len(a_faire) - len(echecs)} archivé(s), {len(echecs)} échec(s)")
+        if echecs:
+            sys.exit(1)
+        return
+
+    calcul = calculs[-1]
+    print(f"2/4 Calcul AROME le plus récent : {calcul:%d/%m/%Y %H:%M} UTC")
+    if deja_archive(calcul):
+        print("  Déjà archivé : rien à faire.")
+        return
+    pluie, mesures = archiver(points, calcul)
 
     print("\nBilan")
     print(f"  Points : {len(points)} -> {f_points.name}")
-    print(f"  Prévisions horaires : {len(mesures):,} -> {f_mesures.name}")
     print(f"  Période : du {mesures['date_mesure'].min()} au {mesures['date_mesure'].max()}")
     noms = points.set_index("code_point")["nom"]
     par_jour = pluie.groupby(pluie.index.normalize()).sum().T.round(1)
