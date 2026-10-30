@@ -38,9 +38,8 @@ import time
 from datetime import date, timedelta
 
 import pandas as pd
-import requests
 
-from commun import enregistrer, maintenant_utc, verifier_format_mesures
+from commun import enregistrer, maintenant_utc, requete_avec_reprise, verifier_format_mesures
 
 URL_ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 URL_PREVISIONS = "https://previous-runs-api.open-meteo.com/v1/forecast"
@@ -73,18 +72,10 @@ VARIABLES_SOL = {
 
 
 def appeler(url, params):
-    """Appel à Open-Meteo avec 3 essais. Renvoie une liste (un élément par point)."""
-    for essai in range(1, 4):
-        try:
-            reponse = requests.get(url, params=params, timeout=300)
-            if reponse.status_code == 200:
-                resultat = reponse.json()
-                return resultat if isinstance(resultat, list) else [resultat]
-            print(f"  Réponse inattendue {reponse.status_code} : {reponse.text[:200]}")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), essai {essai}/3")
-        time.sleep(10 * essai)
-    raise RuntimeError("Échec de l'appel à Open-Meteo")
+    """Appel à Open-Meteo avec reprise. Renvoie une liste (un élément par point)."""
+    reponse = requete_avec_reprise(url, params, timeout=300, attente_s=10)
+    resultat = reponse.json()
+    return resultat if isinstance(resultat, list) else [resultat]
 
 
 def telecharger(url, variables, debut, fin, extra):

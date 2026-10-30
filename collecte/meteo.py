@@ -31,9 +31,9 @@ import argparse
 import io
 
 import pandas as pd
-import requests
 
-from commun import enregistrer, lire_config, maintenant_utc, verifier_format_mesures
+from commun import (enregistrer, lire_config, maintenant_utc, requete_avec_reprise,
+                    verifier_format_mesures)
 
 URL_FICHIERS = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/BASE/HOR"
 SOURCE = "meteo"
@@ -55,8 +55,7 @@ def telecharger(departement, periode):
     """Télécharge et lit le fichier horaire d'un département pour une période."""
     url = f"{URL_FICHIERS}/H_{departement}_{periode}.csv.gz"
     print(f"  Téléchargement de {url.rsplit('/', 1)[-1]}...")
-    reponse = requests.get(url, timeout=300)
-    reponse.raise_for_status()
+    reponse = requete_avec_reprise(url, timeout=300, attente_s=10)
     # Le fichier est compressé (gzip) et ses colonnes sont séparées par des « ; »
     df = pd.read_csv(io.BytesIO(reponse.content), sep=";", compression="gzip",
                      usecols=COLONNES, dtype={"NUM_POSTE": str, "AAAAMMJJHH": str})

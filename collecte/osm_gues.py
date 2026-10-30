@@ -23,12 +23,10 @@ Lancement, depuis le dossier LendMain :
     .venv/bin/python collecte/osm_gues.py
 """
 
-import time
 
 import pandas as pd
-import requests
 
-from commun import DOSSIER_BRUT, lire_config, maintenant_utc
+from commun import DOSSIER_BRUT, lire_config, maintenant_utc, requete_avec_reprise
 
 URL = "https://overpass-api.de/api/interpreter"
 # Overpass demande qu'on se présente (nom de l'application)
@@ -57,17 +55,10 @@ def requete_overpass(departements):
 
 def telecharger(requete):
     """Envoie la requête, avec quelques nouvelles tentatives si le serveur est chargé."""
-    for essai in range(1, 5):
-        try:
-            r = requests.post(URL, data={"data": requete}, headers=ENTETES, timeout=240)
-            if r.status_code == 200:
-                return r.json()["elements"]
-            # 429 = trop de requêtes, 504 = serveur surchargé : on attend
-            print(f"  Réponse {r.status_code}, nouvel essai dans {30 * essai} s")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), nouvel essai dans {30 * essai} s")
-        time.sleep(30 * essai)
-    raise RuntimeError("Overpass ne répond pas, réessayer plus tard.")
+    # 429 = trop de requêtes, 504 = serveur surchargé : la fonction commune attend
+    r = requete_avec_reprise(URL, methode="POST", data={"data": requete}, headers=ENTETES,
+                             timeout=240, attente_s=30)
+    return r.json()["elements"]
 
 
 def en_tableau(elements):
