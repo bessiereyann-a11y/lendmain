@@ -116,6 +116,7 @@ def traiter_mois(annee, mois):
         except requests.RequestException as erreur:
             journaliser_echec(f"Coupure pendant le téléchargement Coméphore {annee}-{mois:02d} "
                               f"({type(erreur).__name__}), essai {essai}/3")
+            time.sleep(10 * essai)  # comme avant : on laisse le serveur souffler
     else:
         raise RuntimeError(f"Échec du téléchargement {annee}-{mois:02d}")
 
