@@ -1,0 +1,23 @@
+# Lance les tests automatiquement à chaque envoi (push) et à chaque demande de fusion.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Installer les dépendances
+        # scipy et pillow sont importés par modeles/bassins.py et collecte/comephore.py
+        run: |
+          pip install -r requirements.txt
+          pip install pytest scipy pillow
+      - name: Lancer les tests
+        run: pytest -v
