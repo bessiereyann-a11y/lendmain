@@ -198,3 +198,47 @@ def hasard_meme_saison(alerte, debuts, tolerance, nb_tirages=500, graine=0):
             ordre[g] = rng.permutation(g)
         res.append(elargir(v[ordre], tolerance)[lig, col].mean())
     return np.array(res)
+
+
+# --- Crues mesurées dans les rivières (notebook 13) -----------------------------
+
+JOURS_MIN_PAR_AN = 300     # une année compte si la station a mesuré au moins 300 jours
+ANNEES_MIN = 5             # sur les 6 années d'apprentissage
+COUVERTURE_MIN_TEST = 0.8  # et au moins 80 % des jours de la période de test
+ECART_MAX_CRUE_JOURS = 3   # deux dépassements séparés de plus de 3 jours = deux crues
+
+
+def seuils_de_crue(debits):
+    """Seuils de chaque station, calculés UNIQUEMENT sur 2015-2020, stations mal suivies retirées.
+
+    debits : tableau long (code_point, jour, debit). Renvoie un tableau par station :
+    - q2 : médiane des maxima annuels, le débit atteint à peu près une année sur deux ;
+    - q5 : quantile 80 % des maxima annuels, le débit atteint à peu près une année sur cinq.
+    Six années, c'est court : ces deux seuils sont des ordres de grandeur.
+    """
+    appris = debits[debits["jour"].dt.year.isin(ANNEES_APPRENTISSAGE)]
+    test = debits[debits["jour"].dt.year.isin(ANNEES_TEST)]
+    jours_par_an = appris.groupby(["code_point", appris["jour"].dt.year]).size().unstack(fill_value=0)
+    bien_suivies = jours_par_an.index[(jours_par_an >= JOURS_MIN_PAR_AN).sum(axis=1) >= ANNEES_MIN]
+    jours_test = test.groupby("code_point").size().reindex(bien_suivies, fill_value=0)
+    gardees = jours_test.index[jours_test >= COUVERTURE_MIN_TEST * test["jour"].nunique()]
+    maxima = (appris[appris["code_point"].isin(gardees)]
+              .groupby(["code_point", appris["jour"].dt.year])["debit"].max().unstack())
+    return pd.DataFrame({"q2": maxima.median(axis=1), "q5": maxima.quantile(0.8, axis=1)})
+
+
+def crues_mesurees(debits_large, seuils):
+    """Liste les crues : suites de jours où le débit dépasse le seuil de la station.
+
+    debits_large : jours × stations. Renvoie (code_insee, jour, fin). La colonne garde le nom
+    code_insee pour réutiliser les fonctions des inondations, mais elle contient une station.
+    """
+    lignes = []
+    depasse = debits_large >= seuils.reindex(debits_large.columns)
+    for station in depasse.columns:
+        jours = np.flatnonzero(depasse[station].values)
+        if len(jours):
+            coupures = np.flatnonzero(np.diff(jours) > ECART_MAX_CRUE_JOURS)
+            for d, f in zip(np.r_[0, coupures + 1], np.r_[coupures, len(jours) - 1]):
+                lignes.append((station, depasse.index[jours[d]], depasse.index[jours[f]]))
+    return pd.DataFrame(lignes, columns=["code_insee", "jour", "fin"])

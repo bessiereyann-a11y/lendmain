@@ -106,6 +106,10 @@ Esquisse produit, directions de marque et logos : https://claude.ai/artifact/Qec
   Les 90,8 % ne tiennent pas : à ±1 jour 53,8 % par commune (intervalle 26-82 %), 75 % sans décembre 2025, 45,9 % par épisode
   (24 épisodes, 28-64 %), précision 5,6 % (1 alerte sur 18), bien au-dessus du hasard de saison (2,9 %). Marche sur les gros épisodes,
   rate les orages isolés. Critère d'abandon (50 % à ±1 jour) déclenché par épisode : la détection devient une piste du portfolio.
+- Notebook 13 (31 octobre) : même test sans arrêtés, contre les crues mesurées Hub'Eau (56 stations, seuils Q2 et Q5 figés sur 2015-2020).
+  À ±1 jour, alerte de la commune : 29 % des crues Q2, 47 % des Q5 ; par épisode, moins de 50 % partout. Précision 35 % dans les communes à station
+  (contre 1 sur 18 avec les arrêtés). Détecteur d'automne : 8 crues Q2 sur 8 en septembre-novembre (4 épisodes), 30 sur 124 le reste de l'année.
+  La date du 18/12/2025 est décalée (crue mesurée du 20 au 24). Critère d'abandon toujours déclenché. Presse locale, SDIS, Vict-In : à obtenir à la main.
 - Onglet « Alertes officielles » (21 octobre, app/alertes_officielles.py, premier onglet du tableau de bord) : vigilance
   Météo-France, Vigicrues, lien APIC, traduits en gestes pour la famille. Au 25/10 l'API Vigilance répond 403 : la clé du
   .env n'est pas abonnée à cette API (à faire par Yann sur le portail des API Météo-France) ; la page l'affiche proprement.
