@@ -9,3 +9,6 @@ risques:
   feux_de_foret:
     actif: false
     sources: [georisques]
+  submersion_marine:
+    actif: false          # arrêtés CatNat et TRI/PPRL déjà collectés par georisques.py
+    sources: [georisques]

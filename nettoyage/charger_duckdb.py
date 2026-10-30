@@ -37,6 +37,7 @@ BASE = RACINE / "data" / "lendmain.duckdb"
 # et du classement des arrêtés CatNat dans collecte/georisques.py)
 LIBELLES_RISQUES = {
     "inondation": "Inondation",
+    "submersion_marine": "Submersion marine",
     "secheresse": "Sécheresse",
     "canicule": "Canicule",
     "feux_de_foret": "Feux de forêt",

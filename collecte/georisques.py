@@ -5,7 +5,8 @@ Source : https://www.georisques.gouv.fr/doc-api (API publique v1, sans clé)
 Ce script, pour chaque commune des départements du projet :
 1. récupère la liste des communes (population, coordonnées) ;
 2. télécharge les arrêtés de catastrophe naturelle (« CatNat »), tous risques
-   confondus, en indiquant pour chacun le type de risque ;
+   confondus, en indiquant pour chacun le type de risque (dont submersion_marine
+   pour la submersion marine et les chocs de vagues) ;
 3. télécharge les documents qui décrivent le risque inondation de la commune :
    - AZI : atlas des zones inondables (cartes d'information),
    - TRI : territoire à risque important d'inondation,
@@ -35,11 +36,15 @@ PAUSE_S = 0.2
 # Correspondance entre le libellé officiel d'un arrêté et nos codes de risque.
 # On cherche un mot-clé dans le libellé ; le premier qui correspond l'emporte.
 MOTS_CLES_RISQUE = [
+    # Mer d'abord : « Inondations par submersion marine » contient aussi « inond ».
+    # Libellés officiels des arrêtés (champ libelle_risque_jo) :
+    # « Inondations par submersion marine » et « Chocs Mécaniques liés à l'action des Vagues ».
+    ("submersion marine", "submersion_marine"),
+    ("vagues", "submersion_marine"),
     ("inond", "inondation"),       # « Inondations et/ou Coulées de Boue »...
     ("crue", "inondation"),
     ("coulée", "inondation"),      # les coulées de boue sont classées avec les inondations
-    ("submersion", "inondation"),
-    ("vagues", "inondation"),      # « Chocs mécaniques liés à l'action des vagues »
+    ("submersion", "inondation"),  # autre submersion (rare) : on reste sur l'inondation
     ("sécheresse", "secheresse"),
     ("mouvement", "mouvement_de_terrain"),
     ("glissement", "mouvement_de_terrain"),
@@ -60,6 +65,17 @@ def code_risque_depuis_libelle(libelle):
         if mot in texte:
             return code
     return "autre"
+
+
+def concerne_submersion_marine(texte, modele=""):
+    """Vrai si un document (TRI, AZI, PPR) vise la submersion marine.
+
+    - TRI / AZI : la liste des risques contient « submersion marine » ;
+    - PPR : modèle PPRN-L (PPR littoral) ou « PPRL » dans le nom.
+    """
+    texte = str(texte or "").lower()
+    return ("submersion marine" in texte or modele == "PPRN-L"
+            or "pprl" in texte or "littora" in texte)
 
 
 def date_iso(texte):
@@ -127,7 +143,8 @@ def recuperer_zonages(codes_insee):
     """AZI, TRI et PPR de chaque commune, dans un seul tableau.
 
     Une ligne = un document qui concerne une commune.
-    La colonne `concerne_inondation` permet de ne garder ensuite que l'inondation.
+    Les colonnes `concerne_inondation` et `concerne_submersion_marine` permettent
+    de ne garder ensuite qu'un risque (un PPR littoral compte pour les deux).
     """
     lignes = []
 
@@ -146,6 +163,7 @@ def recuperer_zonages(codes_insee):
                 "detail": risques,
                 "date_reference": date_iso(d.get(champ_date)),
                 "concerne_inondation": "inondation" in risques.lower(),
+                "concerne_submersion_marine": concerne_submersion_marine(risques),
             })
         print(f"  {type_doc} : terminé")
 
@@ -166,6 +184,7 @@ def recuperer_zonages(codes_insee):
                 "date_reference": date_iso(p.get("dateModification")),
                 # PPRN-I = inondation, PPRN-L = littoral (submersion), sinon on regarde le nom
                 "concerne_inondation": modele in ("PPRN-I", "PPRN-L") or "PPRI" in libelle.upper(),
+                "concerne_submersion_marine": concerne_submersion_marine(libelle, modele),
             })
         if n % 100 == 0:
             print(f"  PPR : {n}/{len(codes_insee)} communes")
@@ -199,6 +218,8 @@ def main():
     print(f"  Communes : {len(communes)} -> {f_communes.name}")
     print(f"  Arrêtés CatNat : {len(catnat)} -> {f_catnat.name}")
     print(f"    dont inondation : {len(inond)}, sur {inond['code_insee'].nunique()} communes")
+    mer = catnat[catnat["code_risque"] == "submersion_marine"]
+    print(f"    dont submersion marine : {len(mer)}, sur {mer['code_insee'].nunique()} communes")
     print(f"    période : {catnat['date_debut'].min()} -> {catnat['date_debut'].max()}")
     print("    par type de risque :")
     print(catnat["code_risque"].value_counts().to_string())
