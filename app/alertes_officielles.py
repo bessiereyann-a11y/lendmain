@@ -29,6 +29,8 @@ import requests
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.append(str(RACINE / "collecte"))
 from commun import lire_cle_api  # noqa: E402  (lit .env ; ne jamais afficher la clé)
+sys.path.append(str(Path(__file__).resolve().parent))
+import fraicheur  # noqa: E402  (journal des échecs d'API, bandeau de fraîcheur)
 
 DEPARTEMENTS = {"11": "Aude (11)", "34": "Hérault (34)"}
 
@@ -228,18 +230,23 @@ def afficher():
     with st.spinner("Lecture des alertes officielles…"):
         try:
             vigilance = lire_vigilance_mf(vigilance_mf())
+            fraicheur.LECTURES_REUSSIES["vigilance_mf"] = pd.Timestamp.now(tz="UTC")
         except CleNonAbonnee as erreur:
+            fraicheur.noter_echec("vigilance_mf", erreur)
             st.warning(f"Vigilance Météo-France indisponible ici : {erreur}. La clé du fichier .env n'est "
                        f"sans doute pas abonnée à l'API Vigilance. Sur le [portail des API]({LIENS['portail_api']}), "
                        "abonnez votre application à « Données Publiques Vigilance » (gratuit), puis rechargez. "
                        f"En attendant, consultez [l'Aude]({LIENS['vigilance_11']}) et "
                        f"[l'Hérault]({LIENS['vigilance_34']}) sur vigilance.meteofrance.fr.")
         except Exception as erreur:  # réseau coupé, service indisponible, clé absente...
+            fraicheur.noter_echec("vigilance_mf", erreur)
             st.warning(f"Vigilance Météo-France indisponible : {erreur}. Consultez "
                        f"[vigilance.meteofrance.fr]({LIENS['vigilance_11']}).")
         try:
             crues = lire_vigicrues(vigicrues())
+            fraicheur.LECTURES_REUSSIES["vigicrues"] = pd.Timestamp.now(tz="UTC")
         except Exception as erreur:
+            fraicheur.noter_echec("vigicrues", erreur)
             st.warning(f"Vigicrues indisponible : {erreur}. Consultez [vigicrues.gouv.fr]({LIENS['vigicrues']}).")
     st.caption(f"Lu le {pd.Timestamp.now(tz='Europe/Paris'):%d/%m/%Y à %H:%M} (heure de Paris), "
                "mis à jour au plus toutes les 10 minutes. Sources : Météo-France (vigilance météo), "

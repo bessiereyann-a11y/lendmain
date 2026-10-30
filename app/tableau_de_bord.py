@@ -50,6 +50,13 @@ st.title("🌊 Lendmain · Risque inondation dans l'Aude et l'Hérault")
 st.caption("Prototype de portfolio (données publiques). **Les consignes de Vigicrues, de Météo-France "
            "et des autorités priment toujours** : ce tableau de bord n'est pas un outil d'alerte officiel.")
 
+# Bandeau « Fraîcheur des données » (logique dans app/fraicheur.py). Les lectures réussies
+# de Vigilance et Vigicrues sont celles du chargement précédent (module gardé en mémoire),
+# les échecs viennent du journal data/brut/echecs_api.csv.
+sys.path.append(str(RACINE / "app"))
+import fraicheur as module_fraicheur  # noqa: E402  (nom distinct de la variable « fraicheur » plus bas)
+module_fraicheur.afficher_bandeau(dates_connues=module_fraicheur.LECTURES_REUSSIES)
+
 if not BASE.exists():
     st.error("La base data/lendmain.duckdb est introuvable. Lancez d'abord nettoyage/charger_duckdb.py "
              "puis modeles/predire_j3.py.")
@@ -63,7 +70,6 @@ onglet_alertes, onglet_direct, onglet_communes, onglet_stations, onglet_courbes,
 # ---------- Alertes officielles (Météo-France, Vigicrues, lien APIC) ----------
 # Tout le code est dans app/alertes_officielles.py, pour garder ce fichier lisible
 with onglet_alertes:
-    sys.path.append(str(RACINE / "app"))
     import alertes_officielles
     alertes_officielles.afficher()
 
