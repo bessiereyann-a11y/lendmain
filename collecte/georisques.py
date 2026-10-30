@@ -19,10 +19,9 @@ Lancement, depuis le dossier LendMain (compter 3 à 5 minutes) :
 import time
 
 import pandas as pd
-import requests
 
 from commun import (enregistrer, lire_config, maintenant_utc, recuperer_communes,
-                    verifier_format_evenements)
+                    requete_avec_reprise, verifier_format_evenements)
 
 URL_API = "https://georisques.gouv.fr/api/v1/gaspar"
 SOURCE = "georisques"
@@ -71,18 +70,10 @@ def date_iso(texte):
 
 
 def appeler_api(url, params):
-    """Requête GET avec 3 essais en cas d'erreur passagère ; renvoie le JSON."""
-    for essai in range(1, 4):
-        try:
-            reponse = requests.get(url, params=params, timeout=60)
-            if reponse.status_code == 200:
-                time.sleep(PAUSE_S)
-                return reponse.json()
-            print(f"  Réponse inattendue {reponse.status_code}, essai {essai}/3")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), essai {essai}/3")
-        time.sleep(2 * essai)
-    raise RuntimeError(f"Échec de l'appel à {url}")
+    """Requête GET avec reprise en cas d'erreur passagère ; renvoie le JSON."""
+    reponse = requete_avec_reprise(url, params)
+    time.sleep(PAUSE_S)
+    return reponse.json()
 
 
 def lire_par_paquets(point_acces, codes_insee):

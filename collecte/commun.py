@@ -115,13 +115,10 @@ def recuperer_communes(departements):
     population issue de l'INSEE. Sert de référentiel à plusieurs collecteurs
     et alimente la table `communes` de sql/schema.sql.
     """
-    import requests  # importé ici : seuls les collecteurs qui en ont besoin l'utilisent
-
     lignes = []
     for dep in departements:
         url = f"https://geo.api.gouv.fr/departements/{dep}/communes"
-        reponse = requests.get(url, params={"fields": "nom,code,population,centre"}, timeout=60)
-        reponse.raise_for_status()
+        reponse = requete_avec_reprise(url, {"fields": "nom,code,population,centre"})
         for c in reponse.json():
             lon, lat = c["centre"]["coordinates"] if c.get("centre") else (None, None)
             lignes.append({
@@ -133,3 +130,87 @@ def recuperer_communes(departements):
                 "longitude": lon,
             })
     return pd.DataFrame(lignes)
+
+
+# --- Reprise réseau -------------------------------------------------------
+# Codes HTTP « passagers » : le serveur est surchargé ou nous demande
+# de ralentir. Cela vaut la peine de réessayer un peu plus tard.
+#   408 = délai dépassé, 429 = trop de requêtes, 5xx = erreur du serveur
+CODES_A_REESSAYER = {408, 429, 500, 502, 503, 504}
+JOURNAL_RESEAU = DOSSIER_BRUT / "journal_reseau.log"
+
+
+def journaliser_echec(message):
+    """Ajoute une ligne horodatée au journal des échecs réseau (data/brut/journal_reseau.log).
+
+    Le journal permet de voir après coup quelles sources ont posé problème.
+    Si on ne peut pas écrire (dossier absent, disque plein...), on n'arrête
+    pas la collecte pour autant : on se contente de l'affichage à l'écran.
+    """
+    ligne = f"{maintenant_utc().isoformat(timespec='seconds')} {message}"
+    print(f"  {message}", flush=True)
+    try:
+        JOURNAL_RESEAU.parent.mkdir(parents=True, exist_ok=True)
+        with open(JOURNAL_RESEAU, "a", encoding="utf-8") as f:
+            f.write(ligne + "\n")
+    except OSError:
+        pass
+
+
+def _attente_retry_after(reponse):
+    """Lit l'en-tête Retry-After (nombre de secondes) ; None s'il est absent ou illisible.
+
+    Le serveur peut aussi donner une date HTTP : on la convertit en secondes.
+    """
+    valeur = reponse.headers.get("Retry-After")
+    if not valeur:
+        return None
+    try:
+        return max(0.0, float(valeur))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        return max(0.0, (parsedate_to_datetime(valeur) - maintenant_utc()).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def requete_avec_reprise(url, params=None, methode="GET", essais=4, attente_s=2,
+                         attente_max_s=120, timeout=60, codes_ok=(200,), **options):
+    """Envoie une requête HTTP en réessayant en cas d'erreur passagère.
+
+    - essais : nombre total de tentatives ;
+    - attente_s : attente avant le 2e essai, doublée à chaque essai (2, 4, 8 s...) ;
+    - attente_max_s : on n'attend jamais plus longtemps que cela entre deux essais ;
+    - codes_ok : codes HTTP considérés comme une réussite (Hub'Eau renvoie aussi 206) ;
+    - options : passées telles quelles à requests (headers, data, stream...).
+
+    On réessaie après une coupure réseau, un 429 (en respectant l'en-tête
+    Retry-After si le serveur le donne) ou une erreur 5xx. Une autre erreur
+    (404 page absente, 401/403 clé refusée...) ne s'arrangera pas toute seule :
+    on s'arrête tout de suite. Chaque échec est noté dans le journal.
+    Renvoie l'objet réponse de requests ; lève RuntimeError si tout échoue.
+    """
+    import time
+    import requests
+
+    adresse = url.split("?")[0]  # pour le journal : sans les paramètres (pas de clé affichée)
+    for essai in range(1, essais + 1):
+        attente = min(attente_s * 2 ** (essai - 1), attente_max_s)
+        try:
+            reponse = requests.request(methode, url, params=params, timeout=timeout, **options)
+        except requests.RequestException as erreur:
+            journaliser_echec(f"Erreur réseau sur {adresse} ({type(erreur).__name__}), essai {essai}/{essais}")
+        else:
+            if reponse.status_code in codes_ok:
+                return reponse
+            journaliser_echec(f"Réponse {reponse.status_code} de {adresse}, essai {essai}/{essais}")
+            if reponse.status_code not in CODES_A_REESSAYER:
+                raise RuntimeError(f"Échec de l'appel à {adresse} : code {reponse.status_code}")
+            demande = _attente_retry_after(reponse)
+            if demande is not None:
+                attente = min(demande, attente_max_s)
+        if essai < essais:
+            time.sleep(attente)
+    raise RuntimeError(f"Échec de l'appel à {adresse} après {essais} essais")

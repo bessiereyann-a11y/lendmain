@@ -33,6 +33,8 @@ import pandas as pd
 import requests
 from PIL import Image
 
+from commun import journaliser_echec, requete_avec_reprise
+
 RACINE = Path(__file__).resolve().parent.parent
 DOSSIER = RACINE / "data" / "brut" / "comephore"
 URL = ("https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/"
@@ -101,17 +103,19 @@ def traiter_mois(annee, mois):
     """Télécharge un mois, garde le rectangle, enregistre, supprime l'archive."""
     DOSSIER.mkdir(parents=True, exist_ok=True)
     archive = DOSSIER / f"H_COMEPHORE_{annee}{mois:02d}.tar"
-    for essai in range(1, 5):
+    # La reprise couvre l'ouverture de la connexion. Une coupure pendant
+    # l'écriture du gros fichier (~1 Go) relance tout le téléchargement, 3 fois au plus.
+    for essai in range(1, 4):
         try:
-            with requests.get(URL.format(annee=annee, mois=mois), stream=True, timeout=120) as r:
-                r.raise_for_status()
+            with requete_avec_reprise(URL.format(annee=annee, mois=mois), stream=True,
+                                      timeout=120, attente_s=10) as r:
                 with open(archive, "wb") as f:
                     for morceau in r.iter_content(chunk_size=1 << 20):
                         f.write(morceau)
             break
         except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), essai {essai}/4")
-            time.sleep(10 * essai)
+            journaliser_echec(f"Coupure pendant le téléchargement Coméphore {annee}-{mois:02d} "
+                              f"({type(erreur).__name__}), essai {essai}/3")
     else:
         raise RuntimeError(f"Échec du téléchargement {annee}-{mois:02d}")
 

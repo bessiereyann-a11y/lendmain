@@ -24,13 +24,12 @@ datée du jour à 00:00 UTC.
 """
 
 import argparse
-import time
 from datetime import timedelta
 
 import pandas as pd
-import requests
 
-from commun import enregistrer, lire_config, maintenant_utc, verifier_format_mesures
+from commun import (enregistrer, lire_config, maintenant_utc, requete_avec_reprise,
+                    verifier_format_mesures)
 
 URL_API = "https://hubeau.eaufrance.fr/api/v2/hydrometrie"
 SOURCE = "hubeau"
@@ -58,20 +57,11 @@ TAILLE_PAQUET = 50
 def appeler_api(url, params=None):
     """Fait une requête GET et renvoie la réponse JSON.
 
-    En cas d'erreur réseau passagère, on réessaie jusqu'à 3 fois.
+    En cas d'erreur réseau passagère, on réessaie (voir commun.requete_avec_reprise).
     Hub'Eau répond 200 (tout est là) ou 206 (résultat partiel, il y a une
     page suivante) : les deux sont normaux.
     """
-    for essai in range(1, 4):
-        try:
-            reponse = requests.get(url, params=params, timeout=60)
-            if reponse.status_code in (200, 206):
-                return reponse.json()
-            print(f"  Réponse inattendue {reponse.status_code}, essai {essai}/3")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), essai {essai}/3")
-        time.sleep(2 * essai)  # on patiente un peu plus à chaque essai
-    raise RuntimeError(f"Échec de l'appel à {url}")
+    return requete_avec_reprise(url, params, codes_ok=(200, 206)).json()
 
 
 def lire_toutes_les_pages(url, params):

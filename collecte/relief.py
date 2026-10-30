@@ -21,9 +21,9 @@ Lancement, depuis le dossier LendMain :
 import time
 
 import numpy as np
-import requests
 
 import comephore
+from commun import requete_avec_reprise
 
 URL = "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json"
 RESSOURCE = "ign_rge_alti_wld"
@@ -43,16 +43,11 @@ def main():
         params = {"lat": "|".join(f"{x:.5f}" for x in lat[debut:fin]),
                   "lon": "|".join(f"{x:.5f}" for x in lon[debut:fin]),
                   "resource": RESSOURCE, "zonly": "true"}
-        for essai in range(1, 5):
-            try:
-                r = requests.get(URL, params=params, timeout=60)
-                if r.status_code == 200:
-                    altitudes[debut:fin] = r.json()["elevations"]
-                    break
-                print(f"  Réponse {r.status_code} : {r.text[:100]}")
-            except requests.RequestException as erreur:
-                print(f"  Erreur réseau ({erreur})")
-            time.sleep(10 * essai)
+        try:
+            r = requete_avec_reprise(URL, params, attente_s=10)
+            altitudes[debut:fin] = r.json()["elevations"]
+        except RuntimeError:
+            pass  # comme avant : ces mailles restent sans altitude (NaN)
         time.sleep(0.15)  # on reste poli avec le service gratuit
         if debut // PAR_REQUETE % 40 == 0:
             print(f"  {fin} / {lat.size}", flush=True)

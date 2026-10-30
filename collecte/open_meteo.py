@@ -28,9 +28,8 @@ import time
 from datetime import date
 
 import pandas as pd
-import requests
 
-from commun import (DOSSIER_BRUT, RACINE, enregistrer, maintenant_utc,
+from commun import (DOSSIER_BRUT, RACINE, enregistrer, maintenant_utc, requete_avec_reprise,
                     verifier_format_mesures)
 
 sys.path.append(str(RACINE / "modeles"))
@@ -79,17 +78,9 @@ def telecharger_annee(points, debut, fin):
         "models": MODELE,
         "timezone": "UTC",
     }
-    for essai in range(1, 4):
-        try:
-            reponse = requests.get(URL_API, params=params, timeout=300)
-            if reponse.status_code == 200:
-                resultat = reponse.json()
-                return resultat if isinstance(resultat, list) else [resultat]
-            print(f"  Réponse inattendue {reponse.status_code} : {reponse.text[:200]}")
-        except requests.RequestException as erreur:
-            print(f"  Erreur réseau ({erreur}), essai {essai}/3")
-        time.sleep(5 * essai)
-    raise RuntimeError("Échec de l'appel à Open-Meteo")
+    reponse = requete_avec_reprise(URL_API, params, timeout=300, attente_s=5)
+    resultat = reponse.json()
+    return resultat if isinstance(resultat, list) else [resultat]
 
 
 def mettre_au_format_commun(points, reponses, date_collecte):
