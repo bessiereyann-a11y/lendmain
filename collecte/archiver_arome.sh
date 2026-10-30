@@ -22,6 +22,12 @@
 #     bash chemin/vers/LendMain/collecte/archiver_arome.sh
 # Pour tester sans attendre entre les tentatives : PAUSE_S=0 bash collecte/archiver_arome.sh
 
+# Le script utilise la syntaxe bash. S'il est lancé par zsh (ancienne commande
+# « zsh .../archiver_arome.sh » de la tâche planifiée du Mac), zsh s'arrêterait
+# sur le motif de fichier sans correspondance (« no matches found ») : on se
+# relance donc avec bash.
+if [ -z "$BASH_VERSION" ]; then exec bash "$0" "$@"; fi
+
 # On se place à la racine du dépôt (le dossier parent de collecte/), où qu'il soit
 cd "$(dirname "$0")/.." || exit 1
 
